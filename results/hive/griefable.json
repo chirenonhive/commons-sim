@@ -1,0 +1,33 @@
+{
+ "window_epochs": [
+  8,
+  12
+ ],
+ "clusters": 16,
+ "already_flagged": 1,
+ "griefable_with_5": {
+  "clusters": 3,
+  "members": 17,
+  "pool_share": 7.724026720305611e-05,
+  "sizes_median": 6.0
+ },
+ "griefable_with_10": {
+  "clusters": 5,
+  "members": 60,
+  "pool_share": 0.004368932225491704,
+  "sizes_median": 6.0
+ },
+ "griefable_with_25": {
+  "clusters": 5,
+  "members": 60,
+  "pool_share": 0.004368932225491704,
+  "sizes_median": 6.0
+ },
+ "griefable_with_50": {
+  "clusters": 7,
+  "members": 164,
+  "pool_share": 0.010703956205707896,
+  "sizes_median": 6.0
+ },
+ "g_min_over_size_median": 0.9532163742690059
+}

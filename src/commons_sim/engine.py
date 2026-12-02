@@ -419,6 +419,8 @@ class CommonsEngine:
             if not over.any():
                 break
             active &= ~over
+        if p.ballot_envelope:  # fix: no author above their default (v0.1) weight; the rest is unallocated
+            b = np.minimum(b, pa.d.to_numpy())
         fac = pd.Series(b / pa.d.to_numpy(), index=self._pair_key(pa.voter.to_numpy(), pa.author.to_numpy()))
         f = fac.reindex(self._pair_key(v, a)).to_numpy()
         fans = np.isin(v, vox)  # authors a fan left off their ballot get nothing

@@ -112,6 +112,15 @@ def test_fan_ballots_water_fill_the_cap():
     assert w.sum() <= 1.0 + 1e-9
 
 
+def test_fan_ballots_under_the_envelope_never_exceed_default_weights():
+    L, P = world(n_fill=3)
+    fan = CommonsEngine(params(ballot_fans=True, ballot_envelope=True), accounts(50)).run_epoch(L, P, POOL)
+    dflt = CommonsEngine(params(), accounts(50)).run_epoch(L, P, POOL)
+    f = fan.likes.groupby("author").w.sum()
+    d = dflt.likes.groupby("author").w.sum()
+    assert (f <= d + 1e-12).all() and f.sum() < d.sum()
+
+
 def test_min_author_supporters_zeroes_authors_with_too_few_supporters():
     L = pd.DataFrame([(0, 10, 1.0), (1, 10, 1.0), (2, 11, 1.0)], columns=["voter", "post", "t"])
     P = pd.DataFrame([(10, 5, 0.0), (11, 6, 0.0)], columns=["post", "author", "created"])

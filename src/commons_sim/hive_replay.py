@@ -510,6 +510,78 @@ def split_summary(tag: str, base: str = "v0.1_heuristic") -> dict:
     return res
 
 
+def griefable(last_epoch: int = 12, personhood: str = "heuristic", base_tag: str = "v0.1_heuristic") -> dict:
+    """Griefing ring detection on the real like graph (REDTEAM_1.md). Rebuilds the clusters the
+    engine sees in the 30-day window ending with `last_epoch` and computes, for each cluster of
+    size >= ring_min_size, how many Tier 1 griefers who like every member post in the window
+    would push it over both thresholds (SPEC §5b), assuming they land in the cluster:
+        coverage   (N + gP) / (P (n - 1 + g)) > c*      ->  g > ((n - 1) c* P - N) / ((1 - c*) P)
+        insularity (I_in + gP) / (R + gP) > i*          ->  g > (i* R - I_in) / ((1 - i*) P)
+    N distinct internal likes on member posts, P member posts, R likes received, I_in from members."""
+    import random
+
+    import igraph as ig
+
+    cfg = load_config("configs/default.toml")
+    p = Params.from_dict({**cfg["engine"], "variant": "v0.1"})
+    acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
+    posts = pd.read_parquet(PREP / "posts.parquet", columns=["post", "author", "created"])
+    e1 = (last_epoch + 1) * p.epoch_days
+    e0 = e1 - p.ring_window_days
+    eps = range(max(0, int(e0 // p.epoch_days)), last_epoch + 1)
+    L = pd.concat([pd.read_parquet(PREP / "likes" / f"epoch={e}")[["voter", "post", "t"]] for e in eps])
+    L = L[(L.t >= e0) & (L.t < e1)].merge(posts, on="post")
+    tiers = assign_tiers(acc, personhood, last_epoch * p.epoch_days)
+    L = L[(tiers[L.voter.to_numpy()] > 0) & (L.voter != L.author)].drop_duplicates(["voter", "post"])
+    d = L.groupby(["voter", "author"]).size()
+    a0, a1 = d.index.get_level_values(0), d.index.get_level_values(1)
+    u = d.copy()
+    u.index = pd.MultiIndex.from_arrays([np.minimum(a0, a1), np.maximum(a0, a1)])
+    u = u.groupby(level=[0, 1]).sum()
+    u = u[u >= p.ring_min_edge_likes]
+    nodes = np.unique(np.concatenate([u.index.get_level_values(0), u.index.get_level_values(1)]))
+    g = ig.Graph(n=len(nodes), edges=list(zip(np.searchsorted(nodes, u.index.get_level_values(0)).tolist(),
+                                               np.searchsorted(nodes, u.index.get_level_values(1)).tolist())))
+    ig.set_random_number_generator(random.Random(p.seed))
+    part = g.community_multilevel(weights=u.to_numpy(float).tolist())
+    inc = pd.read_parquet(Path("results/hive") / base_tag / "per_account.parquet").set_index("id").author_income
+    recent = posts[(posts.created >= e0) & (posts.created < e1)]
+    rows = []
+    for c in part:
+        if len(c) < p.ring_min_size:
+            continue
+        m = set(nodes[c].tolist())
+        n = len(m)
+        recv = L[L.author.isin(m)]
+        R = len(recv)
+        I_in = int(recv.voter.isin(m).sum())
+        mp = recent[recent.author.isin(m)]
+        P = len(mp)
+        if R == 0 or P == 0:
+            continue
+        N = int(recv[recv.voter.isin(m) & recv.post.isin(mp.post)].shape[0])
+        I, cov = I_in / R, N / (P * (n - 1))
+        cs, ins = p.ring_coverage, p.ring_insularity
+        g_cov = max(0.0, ((n - 1) * cs * P - N) / ((1 - cs) * P))
+        g_ins = max(0.0, (ins * R - I_in) / ((1 - ins) * P))
+        g_min = int(np.floor(max(g_cov, g_ins))) + 1
+        rows.append(dict(size=n, insularity=I, coverage=cov, flagged=bool(I > ins and cov > cs), g_min=g_min,
+                         pool_share=float(inc.reindex(list(m)).fillna(0).sum() / inc.sum())))
+    df = pd.DataFrame(rows)
+    open_ = df[~df.flagged]
+    res = {"window_epochs": [int(eps[0]), last_epoch], "clusters": int(len(df)), "already_flagged": int(df.flagged.sum())}
+    for k in (5, 10, 25, 50):
+        s = open_[open_.g_min <= k]
+        res[f"griefable_with_{k}"] = {"clusters": int(len(s)), "members": int(s["size"].sum()),
+                                      "pool_share": float(s.pool_share.sum()),
+                                      "sizes_median": float(s["size"].median()) if len(s) else None}
+    res["g_min_over_size_median"] = float((open_.g_min / open_["size"]).median()) if len(open_) else None
+    out = Path("results/hive") / "griefable.json"
+    out.write_text(json.dumps(res, indent=1))
+    print(json.dumps(res, indent=1))
+    return res
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -528,6 +600,8 @@ def main(argv=None) -> None:
     ss = sub.add_parser("splitsum")
     ss.add_argument("tag")
     ss.add_argument("--base", default="v0.1_heuristic")
+    gf = sub.add_parser("griefable")
+    gf.add_argument("--last-epoch", type=int, default=12)
     f = sub.add_parser("flagged")
     f.add_argument("--on", default="v0.1_heuristic")
     f.add_argument("--off", default="v0.1_heuristic_noring")
@@ -536,6 +610,9 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     if args.cmd == "splitsum":
         split_summary(args.tag, args.base)
+        return
+    if args.cmd == "griefable":
+        griefable(args.last_epoch)
         return
     if args.cmd == "detect":
         detect(args.tag)
