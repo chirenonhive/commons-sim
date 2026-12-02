@@ -30,6 +30,13 @@ rep_gain = 0.002
 rep_drift_per_month = 0.10
 rep_max = 1.5
 rep_min = 0.5
+like_context = "none"      # "affinity" = v0.2 like-buying defense (SPEC §3a); rule "v0.2" turns it on
+ctx_new = 0.25
+ctx_lift = 3.0
+ctx_min_likes = 3
+ctx_window_days = 30.0
+ballot_max_authors = 0     # v0.1: unlimited
+v02_ballot_max_authors = 50  # v0.2 private ballots (PRIVATE_ALLOCATION.md), decided Dec 2026
 seed = 0
 
 [world]             # synthetic population (src/commons_sim/synthetic.py)
@@ -52,6 +59,9 @@ self_post_rate = 35.0
 camo_likes = 10
 spam_quality = 0.02
 buy_likes_per_epoch = 50
+buy_pool_size = 100
+warm_likes = 3
+bribe_compliance = 1.0
 
 [experiments]
 seeds = [0, 1, 2]

@@ -1,0 +1,213 @@
+# Commons v0.2 proposal: private, receipt-free allocation
+
+Dec 2026. Status: **chosen direction** (Yan, after LIKE_BUYING.md). This document specifies
+the design, what the simulator can and cannot measure about it, and what Phase 1 has to
+prove. It extends SPEC.md v0.1; every v0.1 rule stays.
+
+**Decided (Yan, Dec 2026):** a threshold tally committee rather than a single coordinator;
+default ballots filled automatically from likes; ballot size K = 50.
+
+## Why
+
+Any like that a buyer can see counted can be bought. Graph rules can't tell a paid like from
+a sincere one (LIKE_BUYING.md). The known general defense against vote buying is to make
+votes unprovable, as MACI (Minimal Anti-Collusion Infrastructure) does for private on-chain
+voting: if a seller can always secretly change what their vote does, a buyer can never
+check delivery, and paying for votes stops being a reliable investment.
+
+## Design
+
+### Two layers
+
+| | Public layer (as today) | Private layer (new) |
+| --- | --- | --- |
+| What | Likes, follows, comments | One weekly ballot per Tier ≥ 1 human |
+| Who sees it | Everyone | Encrypted; no single party can decrypt (threshold committee) |
+| Moves money? | **No**, not on its own | Yes: the Creator Pool is split by ballot totals |
+| Used for | Feeds, notifications, the like graph that v0.1's rules read | Each voter's actual split of their weekly budget |
+
+This is what the whitepaper's opening sentence already says: likes "carry no payout weight
+on their own".
+
+### The ballot
+
+For epoch e, voter v's ballot assigns weights `b(v, a)` to authors.
+
+1. **Support:** `b(v, a) > 0` only for authors v publicly liked during e. The liked set is
+   public, so the circuit checks this.
+2. **Total:** `Σ_a b(v, a) ≤ D_v`, where `D_v` is the total weight v's likes would give
+   under v0.1 (budget, ceiling normalization, pair decay, post-age decay). `D_v` is computed
+   from public data.
+3. **Per author:** `b(v, a) ≤ per_author_cap · B_v` (25%), as in v0.1.
+4. **Size:** at most `K` = 50 authors per ballot (`ballot_max_authors`, see Sizing).
+5. **Default (automatic):** the client fills the ballot with v0.1's weights for v's likes
+   (top K) and updates it as v likes. No weekly confirmation is needed; an honest voter who
+   never opens the ballot gets exactly v0.1's outcome. A weekly confirmation would push more
+   paid sellers to defect, but it would also cut honest participation, and the design
+   shouldn't depend on chores.
+6. **Changes:** the voter can move weight between liked authors, or drop an author, at any
+   time until the epoch closes. The last valid message counts.
+
+Rules 1–3 make every v0.1 bound an upper bound on the private ballot, so nothing a voter
+can do privately pays more than v0.1 already allows. Within that envelope the voter chooses
+freely. A paid seller can like the buyer publicly (that's what the buyer sees and pays for),
+then move that share to creators they actually like. The buyer cannot tell.
+
+### Receipt-freeness (from MACI)
+
+- Ballot messages are encrypted to the committee's joint public key and published on chain.
+- **Key change:** a voter can rotate their ballot key in a message the briber can't tell
+  apart from a normal one. Messages signed with the old key after a secret rotation are
+  ignored, so even a seller who hands over their key, or votes in front of the buyer,
+  can't prove anything.
+- Joining each epoch's poll uses a fresh key unlinked from the account (MACI v2 anonymous
+  poll joining), so even a colluding committee can't tell a briber which key belongs to whom.
+
+### Tally committee
+
+MACI's single coordinator can read every ballot; a briber who bribes the coordinator learns
+who delivered. Commons replaces it with a **threshold committee**:
+
+- **Members:** n = 9, each bonded, elected jointly by both governance chambers, at most one
+  per operator, rotated every quarter with staggered terms.
+- **Key:** a joint decryption key from distributed key generation; any t = 6 members can
+  decrypt, no 5 can.
+- **Privacy** fails only if 6 of 9 members collude (and even then only for the epochs they
+  share). **Liveness** fails if 4 or more are offline; the fallback below covers that.
+- **Proof:** the tally proof must be produced without any member reconstructing the full
+  key, i.e. collaboratively (MPC) across members. This is the hardest engineering item in
+  the design; collaborative zk-SNARK proving is research-grade. If the Phase 1 spike shows it
+  can't run at weekly scale, the fallback is a committee that decrypts jointly only after
+  the epoch closes (ballots readable by t members after the fact, never live) — weaker,
+  stated openly, and still better than one coordinator.
+
+### Tally
+
+- The committee decrypts messages, keeps each voter's last valid ballot, and applies:
+  - the public cluster multipliers. Ring detection (§5) runs on the **public** like graph;
+    the partition and multipliers are public inputs anyone can recompute, and the circuit
+    applies them to ballot entries.
+  - the reciprocity discount (§5a), also from public likes.
+- It publishes per-author totals with a zk-SNARK proof that they follow from the published
+  messages and rules. The chain verifies the proof before paying.
+- **What the committee can't do:** change, add or drop ballots (the proof would fail), or
+  read ballots with fewer than 6 colluding members.
+- **What it can do:** stall. If no valid proof arrives by the deadline, the epoch is tallied
+  from the public default ballots, so pay still flows, and the members who failed to
+  contribute shares lose part of their bond. The fallback is the same as v0.1, so stalling
+  only helps a briber for that one epoch.
+
+### Why it still needs v0.1's defenses
+
+MACI stops buying other people's votes. It does nothing against one person controlling many
+accounts, because the briber is then the voter. Personhood tiers, pair decay, per-author
+caps and ring detection all still apply, and stay computable because they read public likes
+(rules 1–3). A ring operator who allocates privately must still like publicly, so the ring
+shows up in the public graph.
+
+## Sizing (real Hive data, 12 months)
+
+| Per week | Value |
+| --- | --- |
+| Tier ≥ 1 voters (heuristic) | ~4,400 |
+| Authors receiving likes from them | 2,500–3,300 |
+| Voter → author pairs | ~310,000 |
+| Authors per voter: median / 99th percentile / max | 33 / ~500 / ~1,400 |
+
+Stock MACI production circuits (trusted-setup parameters `14-5-9-3-2`) allow 125 vote options
+per poll; a global vote option per author would need ~3,000. Because rule 1 limits each
+ballot to the voter's own liked authors, a ballot only needs `K` slots indexed into their
+public liked list. The tally then sums `voters × K` entries into per-author totals:
+220,000 entries a week at K = 50, 88,000 at K = 20. That fits a custom tally circuit with
+batching. The stock MACI tally, which keeps a full vote-option tree per ballot, does not
+fit. **A Phase 1 spike must build and benchmark this circuit before x/rewards is frozen.**
+
+### Cost of the ballot cap K
+
+Real Hive replay, v0.1 rules, each voter's support limited to their top K authors per week:
+
+| | Top 1% | Top 10% | Gini | Authors losing >10% vs v0.1 | >25% | Gaining >10% |
+| --- | --- | --- | --- | --- | --- | --- |
+| v0.1 (no cap) | 19.1% | 74.0% | 0.845 | — | — | — |
+| K = 50 | 19.2% | 73.0% | 0.840 | 19% | 12% | 57% |
+| K = 20 | 19.0% | 72.1% | 0.836 | 32% | 24% | 53% |
+
+The cap doesn't change concentration; it moves money from authors who live off
+mass-likers (voters backing hundreds of authors a week, mostly curation trails and bots)
+toward authors backed by focused readers. **K = 50 (decided):** under the median voter's 33
+it changes nothing; above it, it only trims mass-likers. K = 20 was rejected because it
+hits a third of authors.
+
+## Simulation (synthetic world)
+
+Rule `v0.2` = v0.1 plus private ballots capped at K = 50 authors. Three seeds, 12 epochs.
+Synthetic users rarely back more than 50 authors a week, so the cap itself changes almost
+nothing here; the real-data table above shows what it does to mass-likers.
+
+**Nothing else gets weaker.** Gain over honest behavior at capital 10,000, every attacker
+fully compliant:
+
+| Attack | v0.1 | v0.2 |
+| --- | --- | --- |
+| Self-voter | +1.3% | +1.3% |
+| Ring of real creators | +6.1% | +6.1% |
+| Camouflaged ring | +9.5% | +9.5% |
+| Content-free ring | +37.7% | +37.7% |
+| Sybil farm (before sybil cost) | +8.0% | +8.0% |
+| Spray bot | −27.5% | −27.4% |
+
+Sybil break-even stays at 3–7 COM per account per year. Honest cost: 0.06% of honest
+accounts lose more than 10%, none lose more than 25%, the niche community +0.5%, top-1%
+share 8.0% either way.
+
+**Like-buying falls in step with defection.** Break-even price per paid action (COM), by
+the share of paid sellers who actually deliver in their private ballot:
+
+| Delivered | Click farm | Community members | Pool + warm-up |
+| --- | --- | --- | --- |
+| 100% (= v0.1) | 0.94 | 0.67 | 0.09 |
+| 50% | 0.50 | 0.39 | 0.06 |
+| 25% | 0.27 | 0.22 | 0.03 |
+| 10% | 0.10 | 0.09 | 0.01 |
+
+For reference, buying likes from random accounts under Hive rules pays 0.29 per like. At
+25% delivery, buying real humans on Commons is no better than buying on Hive. The ~10×
+reduction that would make it clearly unprofitable needs about 90% of paid sellers to
+defect. The private layer works for every kind of seller, including real community
+members, which no graph rule could catch. (An earlier run at K = 20 gave the same picture;
+its files are in `results/synthetic/k20/`.)
+
+## What the simulator cannot tell us
+
+How many paid sellers actually defect. That depends on behavior:
+
+- **For defection:** the seller is paid up front either way, and moving support to
+  creators they like costs one tap. A buyer can't punish defection because he can't see it.
+- **Against:** lazy sellers keep the default ballot, which includes the buyer.
+  - Mitigation: the client shows the weekly ballot as "your support this week" with
+    one-tap removal, and doesn't advertise the link between public likes and money.
+- **Aggregate bribes:** "I'll pay all of you if my total rises" have a free-rider problem:
+  each seller gains by defecting while the others comply.
+
+The incentivized testnet (Phase 2) should measure this directly: run a "buy likes from
+us" contest with real people and see how much buyers actually get.
+
+## Decisions and Phase 1 work
+
+| Question | Decision | Phase 1 must show |
+| --- | --- | --- |
+| Who tallies | Threshold committee, 6 of 9 | Collaborative proving at weekly scale, or accept the post-epoch fallback |
+| Default ballot | Automatic from likes | Client UI that makes changing support one tap |
+| Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
+
+## Reproduce
+
+```bash
+uv run pytest -q
+uv run python -m commons_sim.experiments --stage private        # attacks, honest cost, compliance sweep
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=50 --tag ballot_k50
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=20 --tag ballot_k20
+uv run python -m commons_sim.hive_replay summary v0.1_heuristic ballot_k50 ballot_k20
+```
+
+Synthetic results: `results/synthetic/{attacks_private,honest_private,compliance}.csv`.

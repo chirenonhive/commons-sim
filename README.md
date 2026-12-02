@@ -9,6 +9,8 @@ that farming does not pay.
 | [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation) |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Attacks, what defends against each, measured results, open risks |
 | [RESULTS.md](RESULTS.md) | Phase 0 results and exit-gate verdict |
+| [LIKE_BUYING.md](LIKE_BUYING.md) | Like-buying defenses tried (context weighting, detection) and why they fall short |
+| [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md) | v0.2 proposal: private receipt-free ballots, sizing, simulation |
 | `configs/default.toml` | Every parameter used for the published results |
 | `src/commons_sim/engine.py` | Commons Creator Pool engine (v0.1 and whitepaper rules) |
 | `src/commons_sim/hive_rules.py` | Simplified Hive rules for the synthetic baseline |
@@ -47,6 +49,12 @@ uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic 
 uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic \
     --set pair_discount=0.0 enable_clusters=false --tag v0.1_heuristic_noring
 uv run python -m commons_sim.hive_replay flagged   # largest flagged cluster, income with/without ring rules
+
+# Like-buying work (LIKE_BUYING.md, PRIVATE_ALLOCATION.md)
+uv run python -m commons_sim.experiments --stage private          # private ballots, compliance sweep
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --inject \n    --set like_context='"flag"' --tag buy_flag && uv run python -m commons_sim.hive_replay detect buy_flag
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=50 --tag ballot_k50
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=20 --tag ballot_k20
 
 uv run python -m commons_sim.report                # results/report.md + results/figures/*.png
 ```

@@ -45,6 +45,11 @@ def make_engine(rule: str, accounts: pd.DataFrame, eng: dict):
     if rule == "v0.1-excessdisc":  # second draft: 5% discovery, scored against the average new post
         return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1", "discovery_share": 0.05,
                                                "discovery_scoring": "excess"}), accounts)
+    if rule == "v0.1+context":  # rejected like-buying defense (LIKE_BUYING.md, attempt 1)
+        return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1", "like_context": "affinity"}), accounts)
+    if rule == "v0.2":  # private ballots (PRIVATE_ALLOCATION.md): v0.1 + at most K authors per voter per epoch
+        k = eng.get("ballot_max_authors") or eng.get("v02_ballot_max_authors", 20)
+        return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1", "ballot_max_authors": k}), accounts)
     if rule == "v0.1-noring":
         return CommonsEngine(
             Params.from_dict({**eng, "variant": "v0.1", "pair_discount": 0.0, "enable_clusters": False}), accounts
@@ -89,11 +94,13 @@ def simulate(wcfg: WorldConfig, rules, eng: dict, epochs: int, warmup: int, pool
 # ---------------------------------------------------------------------------
 def attack_job(args):
     cfg, strategy, capital, seed, overrides = args
-    eng = {**cfg["engine"], **overrides}
+    eng = {**cfg["engine"], **{k: v for k, v in overrides.items() if not k.startswith("world.")}}
+    wov = {k[6:]: v for k, v in overrides.items() if k.startswith("world.")}
     ex = cfg["experiments"]
     rules = ex["rules"]
     rows = []
-    base = dict(strategy=strategy, capital=capital, seed=seed)
+    base = dict(strategy=strategy, capital=capital, seed=seed, **wov)
+    paid = World(world_config(cfg, **base)).paid_actions_per_epoch()
     w_att, inc_att, _ = simulate(world_config(cfg, **base), rules, eng, ex["epochs"], ex["warmup_epochs"],
                                  ex["pool_per_account"])
     _, inc_twin, _ = simulate(world_config(cfg, **base, honest_twin=True), rules, eng, ex["epochs"],
@@ -114,16 +121,21 @@ def attack_job(args):
             probe_income=inc_twin[r].loc[probes, "total"].mean(),
             annual_net_roi_pct=100 * net * WEEKS_PER_YEAR / capital,
             breakeven_sybil_cost_per_year=gain * WEEKS_PER_YEAR / n_sybils if n_sybils else np.nan,
-            breakeven_price_per_bought_like=gain / cfg["world"]["buy_likes_per_epoch"] if strategy == "buyer" else np.nan,
+            paid_actions=paid,
+            breakeven_price_per_bought_like=gain / paid if paid else np.nan,
             **{f"ovr_{k}": v for k, v in overrides.items()},
         ))
+    for row in rows:
+        for k in wov:
+            row.pop(k, None)
     return rows
 
 
 def honest_job(args):
-    cfg, seed, overrides = (*args, {}) if len(args) == 2 else args
+    cfg, seed, overrides, rules = (list(args) + [{}, None])[:4] if len(args) < 4 else args
     ex = cfg["experiments"]
-    rules = ["hive", "whitepaper", "v0.1", "v0.1-noring"] if not overrides else ["v0.1", "v0.1-noring"]
+    if rules is None:
+        rules = ["hive", "whitepaper", "v0.1", "v0.1-noring"] if not overrides else ["v0.1", "v0.1-noring"]
     eng = {**cfg["engine"], **overrides}
     world, inc, flagged = simulate(world_config(cfg, strategy="none", seed=seed), rules, eng,
                                    ex["epochs"], ex["warmup_epochs"], ex["pool_per_account"])
@@ -132,7 +144,7 @@ def honest_job(args):
     authors = np.zeros(world.N, dtype=bool)
     for r in rules:
         authors |= inc[r].author.to_numpy() > 0
-    base = inc["v0.1-noring"]
+    base = inc.get("v0.1-noring")
     for r in rules:
         df = inc[r]
         x = df.author.to_numpy()[authors]
@@ -143,7 +155,15 @@ def honest_job(args):
                    top1_author_share=top_share(x, 0.01), top10_author_share=top_share(x, 0.10),
                    gini_author=gini(x), top1_total_share=top_share(tot[tot > 0], 0.01),
                    flagged_clusters=flagged.get(r, 0))
-        if r.startswith("v0.1"):
+        if r in ("v0.2", "v0.1+context") and "v0.1" in inc:
+            b = inc["v0.1"].total.to_numpy()
+            ok = honest & (b > 0)
+            ch = (tot[ok] - b[ok]) / b[ok]
+            row["vs_v01_median_honest_change_pct"] = 100 * float(np.median(ch))
+            row["vs_v01_honest_losing_over_10pct_share"] = 100 * float((ch < -0.10).mean())
+            row["vs_v01_honest_losing_over_25pct_share"] = 100 * float((ch < -0.25).mean())
+            row["vs_v01_niche_change_pct"] = 100 * (tot[niche].sum() / b[niche].sum() - 1)
+        if r.startswith("v0.1") and base is not None:
             b = base.total.to_numpy()
             loss = np.maximum(0.0, b - tot)
             row["honest_loss_pct"] = 100 * loss[honest].sum() / b[honest].sum()
@@ -151,6 +171,67 @@ def honest_job(args):
             row["honest_accounts_losing_over_10pct"] = int(((b - tot) > 0.1 * b)[honest & (b > 0)].sum())
         rows.append(row)
     return rows
+
+
+BUYING_STRATEGIES = ["self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray",
+                     "buyer", "buyer_topic", "buyer_pool"]
+CONTEXT_GRID = [{"ctx_new": 0.1}, {"ctx_new": 0.5}, {"ctx_lift": 2.0}, {"ctx_lift": 5.0},
+                {"ctx_window_days": 60.0}]
+
+
+def run_buying(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    """Like-buying defense (SPEC §3a): every attack under Hive, v0.1 and v0.2, honest cost, context sweep."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    b_cfg = {**cfg, "experiments": {**ex, "rules": ["hive", "v0.1", "v0.1+context"]}}
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, ["hive", "v0.1", "v0.1+context"]) for s in ex["seeds"]])
+             for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_v02.csv", index=False)
+        print(f"buying/honest done {time.time() - t0:.0f}s", flush=True)
+        jobs = [(b_cfg, s, c, seed, {}) for s in BUYING_STRATEGIES for c in ex["capitals"] for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_v02.csv", index=False)
+        print(f"buying/attacks done {time.time() - t0:.0f}s", flush=True)
+        if sweep:
+            s_cfg = {**cfg, "experiments": {**ex, "rules": ["v0.1+context"]}}
+            jobs = [(s_cfg, s, ex["capitals"][0], seed, o) for s in ("buyer", "buyer_topic", "buyer_pool")
+                    for o in CONTEXT_GRID for seed in ex["seeds"][:2]]
+            rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+            pd.DataFrame(rows).to_csv(out / "sweep_context.csv", index=False)
+            hj = [(cfg, seed, o, ["v0.1", "v0.1+context"]) for o in CONTEXT_GRID for seed in ex["seeds"][:2]]
+            rows = [r for rs in pool.map(honest_job, hj) for r in rs]
+            pd.DataFrame(rows).to_csv(out / "sweep_context_honest.csv", index=False)
+            print(f"buying/sweep done {time.time() - t0:.0f}s", flush=True)
+
+
+PRIVATE_STRATEGIES = ["self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray",
+                      "buyer", "buyer_topic", "buyer_pool"]
+COMPLIANCE = [1.0, 0.5, 0.25, 0.1]
+
+
+def run_private(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    """Private ballots (PRIVATE_ALLOCATION.md): every attack under v0.1 vs v0.2 (top-K ballots),
+    honest cost of the ballot cap, and like-buying as paid sellers defect (bribe compliance)."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    p_cfg = {**cfg, "experiments": {**ex, "rules": ["hive", "v0.1", "v0.2"]}}
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, ["v0.1", "v0.2"]) for s in ex["seeds"]]) for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_private.csv", index=False)
+        print(f"private/honest done {time.time() - t0:.0f}s", flush=True)
+        jobs = [(p_cfg, s, c, seed, {}) for s in PRIVATE_STRATEGIES for c in ex["capitals"] for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_private.csv", index=False)
+        print(f"private/attacks done {time.time() - t0:.0f}s", flush=True)
+        c_cfg = {**cfg, "experiments": {**ex, "rules": ["v0.2"]}}
+        jobs = [(c_cfg, s, ex["capitals"][0], seed, {"world.bribe_compliance": c})
+                for s in ("buyer", "buyer_topic", "buyer_pool") for c in COMPLIANCE for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "compliance.csv", index=False)
+        print(f"private/compliance done {time.time() - t0:.0f}s", flush=True)
 
 
 def run_all(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
@@ -197,11 +278,17 @@ def main(argv=None) -> None:
     ap.add_argument("--out", default="results/synthetic")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
+    ap.add_argument("--stage", choices=["all", "phase0", "buying", "private"], default="all")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     if args.quick:
         cfg["experiments"].update(seeds=[0], epochs=8, warmup_epochs=3)
-    run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)
+    if args.stage in ("all", "phase0"):
+        run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)
+    if args.stage in ("all", "buying"):
+        run_buying(cfg, Path(args.out), args.workers, sweep=not args.quick)
+    if args.stage in ("all", "private"):
+        run_private(cfg, Path(args.out), args.workers, sweep=not args.quick)
 
 
 if __name__ == "__main__":

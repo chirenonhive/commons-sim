@@ -14,7 +14,10 @@ Strategies (``WorldConfig.strategy``):
   sybil       one main account plus n_sybils Tier 1 accounts that like all its posts
   sybil_camo  same, and each sybil also likes camo_likes popular outside posts per epoch
   spray       a bot that likes every new post within minutes (discovery farming)
-  buyer       one account that buys buy_likes_per_epoch likes from random honest sellers
+  buyer       one account that buys buy_likes_per_epoch likes from random honest sellers (click farm)
+  buyer_topic same, but only from honest users active in the buyer's own topic
+  buyer_pool  same, from a fixed pool of buy_pool_size hired sellers who are also paid to make
+              warm_likes likes on popular posts in the buyer's topic every epoch (to build context)
 """
 
 from __future__ import annotations
@@ -24,7 +27,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-STRATEGIES = ("none", "self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray", "buyer")
+STRATEGIES = ("none", "self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray", "buyer",
+              "buyer_topic", "buyer_pool")
 
 
 @dataclass
@@ -52,6 +56,9 @@ class WorldConfig:
     camo_likes: int = 10
     spam_quality: float = 0.02
     buy_likes_per_epoch: int = 50
+    buy_pool_size: int = 100
+    warm_likes: int = 3
+    bribe_compliance: float = 1.0  # share of paid likes the seller actually allocates (private ballots)
     epoch_days: float = 7.0
 
 
@@ -104,10 +111,16 @@ class World:
         elif s in ("sybil", "sybil_camo"):
             add(s, 1, 2, 0.0, cfg.adv_post_rate)
             add(s, cfg.n_sybils, 1, cfg.capital / cfg.n_sybils, 0.0)
-        elif s == "buyer":
+        elif s in ("buyer", "buyer_topic", "buyer_pool"):
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate)
         self.accounts = pd.DataFrame(rows)
         self.N = len(self.accounts)
+        self.pool_sellers: list[int] = []
+        if s == "buyer_pool":
+            acc = self.accounts
+            cand = acc.index[(acc.kind == "honest") & (acc.tier >= 1)].to_numpy()
+            prng = np.random.default_rng([cfg.seed, 777_777])
+            self.pool_sellers = sorted(prng.choice(cand, size=min(cfg.buy_pool_size, len(cand)), replace=False).tolist())
 
         # Follow graph: honest/niche/probe accounts follow ~follows_mean others,
         # preferring good and same-topic authors. Niche members follow each other.
@@ -207,7 +220,7 @@ class World:
         if adversarial:
             likes += self._adversary_likes(epoch, cand, new, sorted(adversarial))
         L = pd.DataFrame(likes, columns=["voter", "post", "t"])
-        return L, self.posts[["post", "author", "created"]].copy()
+        return L, self.posts[["post", "author", "created", "topic"]].rename(columns={"topic": "category"})
 
     def _popular(self, new: pd.DataFrame, exclude: set, k: int, r) -> pd.DataFrame:
         pool = new[~new.author.isin(exclude)].sort_values("quality", ascending=False).head(max(k * 5, 1))
@@ -248,15 +261,41 @@ class World:
             (m,) = members
             for _, p in new[new.author != m].iterrows():
                 out.append((m, int(p.post), float(p.created) + 0.001))
-        elif s == "buyer":
+        elif s in ("buyer", "buyer_topic", "buyer_pool"):
             (m,) = members
             r = self._rng(epoch, m, 3)
+            acc = self.accounts
+            topic = acc.topic[m]
             main_posts = new[new.author == m]
-            if len(main_posts):
-                acc = self.accounts
-                sellers = acc.index[(acc.kind == "honest") & (acc.tier >= 1)].to_numpy()
+            if s == "buyer_pool":
+                sellers = np.asarray(self.pool_sellers)
+                warm = new[(new.topic == topic) & (new.author != m)].sort_values("quality", ascending=False)
+                warm = warm.head(max(cfg.warm_likes * 5, 1))
+                for sv in sellers:
+                    if len(warm):
+                        pick = warm.iloc[r.choice(len(warm), size=min(cfg.warm_likes, len(warm)), replace=False)]
+                        for _, p in pick.iterrows():
+                            out.append((int(sv), int(p.post), min(float(p.created) + 0.5, e1 - 1e-6)))
+            else:
+                mask = (acc.kind == "honest") & (acc.tier >= 1)
+                if s == "buyer_topic":
+                    mask &= acc.topic == topic
+                sellers = acc.index[mask].to_numpy()
+            if len(main_posts) and len(sellers):
                 chosen = r.choice(sellers, size=min(cfg.buy_likes_per_epoch, len(sellers)), replace=False)
+                comply = self._rng(epoch, m, 5).random(len(chosen)) < cfg.bribe_compliance
                 for j, sv in enumerate(chosen):
+                    if not comply[j]:  # liked publicly, allocated nothing privately
+                        continue
                     p = main_posts.iloc[j % len(main_posts)]
                     out.append((int(sv), int(p.post), min(float(p.created) + 0.2, e1 - 1e-6)))
         return out
+
+    def paid_actions_per_epoch(self) -> int:
+        """Likes the attacker pays for each epoch (for break-even price per paid action)."""
+        s = self.cfg.strategy
+        if s in ("buyer", "buyer_topic"):
+            return self.cfg.buy_likes_per_epoch
+        if s == "buyer_pool":
+            return self.cfg.buy_likes_per_epoch + len(self.pool_sellers) * self.cfg.warm_likes
+        return 0

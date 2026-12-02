@@ -61,17 +61,23 @@ def prepare() -> None:
     con.execute(f"""
         create table pk as
         select author, permlink, min(block) as first_block from {v} group by 1, 2""")
+    rp = f"read_parquet('{(RAW / 'posts.parquet').as_posix()}')"
+    con.execute(f"""
+        create table cats as
+        select category, row_number() over (order by category) - 1 as cat
+        from (select distinct category from {rp} where category is not null and category <> '')""")
     con.execute(f"""
         create table posts as
-        select row_number() over () - 1 as post, a.id as author,
+        select row_number() over (order by pk.author, pk.permlink) - 1 as post, a.id as author,
                coalesce(epoch(p.created) - epoch(timestamptz '{start.isoformat()}'),
                         (pk.first_block - {b0}) * {BLOCK_SECONDS}) / 86400.0 as created,
                p.created is not null as created_known,
                coalesce(p.is_root, false) as is_root,
+               coalesce(c.cat, -1) as category,
                pk.author as author_name, pk.permlink
         from pk join acc a on a.name = pk.author
-        left join read_parquet('{(RAW / 'posts.parquet').as_posix()}') p
-               on p.author = pk.author and p.permlink = pk.permlink""")
+        left join {rp} p on p.author = pk.author and p.permlink = pk.permlink
+        left join cats c on c.category = p.category""")
     print("likes", flush=True)
     con.execute(f"""
         create table likes as
@@ -93,7 +99,7 @@ def prepare() -> None:
     (PREP / "stats.json").write_text(json.dumps({k: int(x) for k, x in stats.items()}, indent=1))
     print(stats, flush=True)
     con.execute(f"copy acc to '{(PREP / 'accounts_idx.parquet').as_posix()}' (format parquet)")
-    con.execute(f"copy (select post, author, created, created_known, is_root from posts) "
+    con.execute(f"copy (select post, author, created, created_known, is_root, category from posts) "
                 f"to '{(PREP / 'posts.parquet').as_posix()}' (format parquet)")
     (PREP / "likes").mkdir(exist_ok=True)
     con.execute(f"copy (select voter, post, t, epoch from likes where epoch >= 0 order by t) "
@@ -182,19 +188,63 @@ def assign_tiers(acc: pd.DataFrame, scenario: str, day: float) -> np.ndarray:
     raise ValueError(scenario)
 
 
-def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None) -> Path:
+INJECTED = ("__buyer_random", "__buyer_topic")
+
+
+def inject_buyers(e: int, day: float, L: pd.DataFrame, L_prev: pd.DataFrame, posts: pd.DataFrame,
+                  tiers: np.ndarray, n_acc: int, cat_x: int, post_base: int, n_likes: int = 50,
+                  n_posts: int = 3, seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Two fake accounts (ids n_acc, n_acc + 1) each post n_posts times in category cat_x and
+    buy n_likes likes per epoch. `__buyer_random` buys from random tier >= 1 voters active this
+    epoch (a click farm); `__buyer_topic` buys only from tier >= 1 voters who liked >= 3 posts
+    in cat_x during the previous epoch (real community members)."""
+    rng = np.random.default_rng([seed, e, 4242])
+    created = day + 0.5 + 2.0 * np.arange(n_posts)
+    new_posts = pd.DataFrame({
+        "post": post_base + np.arange(2 * n_posts), "author": np.repeat([n_acc, n_acc + 1], n_posts),
+        "created": np.tile(created, 2), "category": cat_x})
+    active = np.unique(L.voter.to_numpy())
+    active = active[tiers[active] >= 1]
+    pc = L_prev.merge(posts[["post", "category"]], on="post")
+    counts = pc[pc.category == cat_x].groupby("voter").size()
+    members = counts[counts >= 3].index.to_numpy()
+    members = members[tiers[members] >= 1]
+    rows = []
+    for k, pool in enumerate((active, members)):
+        if len(pool) == 0:
+            continue
+        chosen = rng.choice(pool, size=min(n_likes, len(pool)), replace=False)
+        mine = new_posts[new_posts.author == n_acc + k]
+        for j, sv in enumerate(chosen):
+            p = mine.iloc[j % n_posts]
+            rows.append((int(sv), int(p.post), float(p.created) + 0.2))
+    return pd.DataFrame(rows, columns=["voter", "post", "t"]), new_posts
+
+
+def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None,
+        inject: bool = False) -> Path:
     cfg = load_config("configs/default.toml")
     eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **overrides,
            "variant": "whitepaper" if rule == "whitepaper" else "v0.1"}
+    if rule == "v0.2":  # private ballots: at most K authors per voter per epoch
+        eng["ballot_max_authors"] = overrides.get("ballot_max_authors", eng.get("v02_ballot_max_authors", 20))
     params = Params.from_dict(eng)
     acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
     hp = pd.read_parquet(PREP / "hp_by_month.parquet").sort_index()
-    posts = pd.read_parquet(PREP / "posts.parquet", columns=["post", "author", "created"])
+    posts = pd.read_parquet(PREP / "posts.parquet", columns=["post", "author", "created", "category"])
     start, end, *_ = _window()
     n_epochs = int((end - start).days // 7) if epochs is None else epochs
-    engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(len(acc), 2), "stake": np.zeros(len(acc))}))
-    author_inc = np.zeros(len(acc))
-    disc_inc = np.zeros(len(acc))
+    n_acc = len(acc)
+    n_tot = n_acc + (2 if inject else 0)
+    engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
+    author_inc = np.zeros(n_tot)
+    disc_inc = np.zeros(n_tot)
+    L_prev = pd.DataFrame({"voter": pd.Series(dtype="int64"), "post": pd.Series(dtype="int64"), "t": 0.0})
+    author_epochs: list[pd.DataFrame] = []
+    cat_x, post_base = -1, int(posts.post.max()) + 1
+    if inject:  # buyers post in the category with the most distinct likers in epoch 0
+        l0 = pd.read_parquet(PREP / "likes" / "epoch=0")[["voter", "post"]].merge(posts, on="post")
+        cat_x = int(l0[l0.category >= 0].groupby("category").voter.nunique().idxmax())
     log = []
     out = Path("results/hive") / tag
     out.mkdir(parents=True, exist_ok=True)
@@ -202,11 +252,30 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         t0 = time.time()
         day = e * params.epoch_days
         month = (start + pd.Timedelta(days=day)).strftime("%Y-%m")
-        engine.set_stake(hp[month].to_numpy())
-        engine.set_tier(assign_tiers(acc, personhood, day))
+        tiers = assign_tiers(acc, personhood, day)
+        stake = hp[month].to_numpy()
+        if inject:
+            tiers, stake = np.append(tiers, [2, 2]), np.append(stake, [0.0, 0.0])
+        engine.set_stake(stake)
+        engine.set_tier(tiers)
         L = pd.read_parquet(PREP / "likes" / f"epoch={e}")[["voter", "post", "t"]]
+        L_real = L
+        inj = {}
+        if inject:
+            bl, bp = inject_buyers(e, day, L, L_prev, posts, tiers, n_acc, cat_x, post_base + 6 * e)
+            posts = pd.concat([posts, bp], ignore_index=True)
+            L = pd.concat([L, bl], ignore_index=True)
+            inj = {"inject_category": cat_x,
+                   "inject_topic_sellers": int(bl.post.isin(bp[bp.author == n_acc + 1].post).sum())}
         P = posts[posts.post.isin(L.post) | ((posts.created >= day + 7 - 30) & (posts.created < day + 7))]
         res = engine.run_epoch(L, P, 1.0)
+        L_prev = L_real
+        if params.like_context != "none":
+            lk_ = res.likes[res.likes.valid & (res.likes.w > 0)]
+            stranger = lk_.ctx <= params.ctx_new + 1e-9
+            g = lk_.assign(sw=lk_.w.where(stranger, 0.0)).groupby("author").agg(
+                w=("w", "sum"), stranger_w=("sw", "sum"), likers=("voter", "nunique"))
+            author_epochs.append(g.reset_index().assign(epoch=e))
         author_inc += res.author_income.to_numpy()
         disc_inc += res.discovery_income.to_numpy()
         fl = res.diagnostics.get("flagged_clusters", [])
@@ -220,13 +289,22 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
             discovery_paid=float(res.diagnostics.get("discovery_paid", 0.0)),
             distant_confirmations=int(lk.get("confirm", pd.Series(dtype=bool)).sum()),
             unallocated=float(res.unallocated), seconds=round(time.time() - t0, 1),
+            ctx_mean=float(lk.ctx[lk.valid].mean()) if lk.valid.any() else 1.0,
+            ctx_discounted_share=float((lk.ctx[lk.valid] < 1).mean()) if lk.valid.any() else 0.0,
+            **inj,
+            **({"inject_random_income": float(res.author_income[n_acc]),
+                "inject_topic_income": float(res.author_income[n_acc + 1]),
+                "avg_counted_like_value": 1.0 / max(1, int((lk.w > 0).sum()))} if inject else {}),
         ))
         print(log[-1], flush=True)
         pd.DataFrame(log).to_csv(out / "epochs.csv", index=False)
-    pd.DataFrame({"id": acc.id, "name": acc.name, "author_income": author_inc / n_epochs,
+    if author_epochs:
+        pd.concat(author_epochs, ignore_index=True).to_parquet(out / "author_epochs.parquet", index=False)
+    names = acc.name.tolist() + (list(INJECTED) if inject else [])
+    pd.DataFrame({"id": np.arange(n_tot), "name": names, "author_income": author_inc / n_epochs,
                   "discovery_income": disc_inc / n_epochs}).to_parquet(out / "per_account.parquet", index=False)
     (out / "params.json").write_text(json.dumps(
-        {"rule": rule, "personhood": personhood, "overrides": overrides, "epochs": n_epochs,
+        {"rule": rule, "personhood": personhood, "overrides": overrides, "epochs": n_epochs, "inject": inject,
          "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.__dict__.items()}}, indent=1))
     return out
 
@@ -306,13 +384,68 @@ def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13)) -> dict:
     return res
 
 
+def stranger_flags(df: pd.DataFrame, window: int = 4, share: float = 0.8, min_likers: float = 20) -> pd.DataFrame:
+    """Jury trigger (SPEC §3a, detect-don't-discount): flag an author in epoch e when, over the
+    last `window` epochs, at least `share` of their like weight came from pure strangers (no
+    earlier like on the author, no above-average interest in the topic) and they averaged at
+    least `min_likers` distinct likers per epoch."""
+    epochs = np.arange(df.epoch.min(), df.epoch.max() + 1)
+    out = []
+    for col in ("w", "stranger_w", "likers"):
+        piv = df.pivot_table(index="epoch", columns="author", values=col, aggfunc="sum").reindex(epochs).fillna(0.0)
+        out.append(piv.rolling(window, min_periods=window).sum().stack().rename(col))
+    r = pd.concat(out, axis=1).reset_index()
+    r = r[r.w > 0]
+    r["share"] = r.stranger_w / r.w
+    r["mean_likers"] = r.likers / window
+    r["flagged"] = (r.share >= share) & (r.mean_likers >= min_likers)
+    return r
+
+
+def detect(tag: str) -> dict:
+    """Trade-off between catching the injected buyers and flagging honest authors."""
+    d = Path("results/hive") / tag
+    ae = pd.read_parquet(d / "author_epochs.parquet")
+    acc = pd.read_parquet(d / "per_account.parquet")
+    buyers = dict(zip(acc.name, acc.id))
+    rnd, top = buyers.get(INJECTED[0]), buyers.get(INJECTED[1])
+    rows = []
+    for share in (0.5, 0.6, 0.7, 0.8, 0.9):
+        for ml in (10, 20, 40):
+            f = stranger_flags(ae, 4, share, ml)
+            honest = f[~f.author.isin([rnd, top])]
+            per_ep = honest.groupby("epoch")
+            tot_w = f.groupby("epoch").w.sum()
+            rows.append(dict(
+                share=share, min_likers=ml,
+                honest_flagged_per_week=float(per_ep.flagged.sum().mean()),
+                honest_weight_held_pct=float(100 * (honest.w.where(honest.flagged, 0.0).groupby(honest.epoch).sum()
+                                                    / tot_w).mean()),
+                click_farm_weeks_caught_pct=float(100 * f[f.author == rnd].flagged.mean()),
+                community_buyer_weeks_caught_pct=float(100 * f[f.author == top].flagged.mean()),
+            ))
+    res = pd.DataFrame(rows)
+    shares = stranger_flags(ae, 4, 1.1, 0)
+    summary = {
+        "click_farm_median_stranger_share": float(shares[shares.author == rnd].share.median()),
+        "community_buyer_median_stranger_share": float(shares[shares.author == top].share.median()),
+        "honest_median_stranger_share": float(shares[~shares.author.isin([rnd, top])].share.median()),
+        "tradeoff": res.to_dict(orient="records"),
+    }
+    (d / "detect.json").write_text(json.dumps(summary, indent=1))
+    print(res.round(2).to_string(index=False))
+    print({k: round(v, 3) for k, v in summary.items() if k != "tradeoff"})
+    return summary
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("prepare")
     sub.add_parser("baseline")
     r = sub.add_parser("run")
-    r.add_argument("--rule", default="v0.1", choices=["v0.1", "whitepaper"])
+    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "whitepaper"])
+    r.add_argument("--inject", action="store_true", help="add two like-buying accounts (see inject_buyers)")
     r.add_argument("--personhood", default="heuristic", choices=["heuristic", "all_human"])
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")
     r.add_argument("--tag")
@@ -322,7 +455,12 @@ def main(argv=None) -> None:
     f = sub.add_parser("flagged")
     f.add_argument("--on", default="v0.1_heuristic")
     f.add_argument("--off", default="v0.1_heuristic_noring")
+    dt = sub.add_parser("detect")
+    dt.add_argument("tag", nargs="?", default="buy_flag")
     args = ap.parse_args(argv)
+    if args.cmd == "detect":
+        detect(args.tag)
+        return
     if args.cmd == "flagged":
         flagged_impact(args.on, args.off)
         return
@@ -336,7 +474,7 @@ def main(argv=None) -> None:
             k, val = kv.split("=", 1)
             ov[k] = json.loads(val)
         tag = args.tag or f"{args.rule}_{args.personhood}" + "".join(f"_{k}{v}" for k, v in ov.items())
-        run(args.rule, args.personhood, ov, tag, args.epochs)
+        run(args.rule, args.personhood, ov, tag, args.epochs, args.inject)
     elif args.cmd == "summary":
         print(summarize(args.tags).to_string(index=False))
 

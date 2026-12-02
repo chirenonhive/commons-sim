@@ -277,7 +277,8 @@ Measured values are in RESULTS.md and THREAT_MODEL.md.
 - **Like buying from real people is not prevented.** A bought like is worth about as
   much as an honest one, and a like costs its giver nothing, so a seller has no reason to
   refuse. Pair decay and the per-author cap only force the buyer to use many sellers.
-  This is the largest open problem and blocks Phase 1.
+  This is the largest open problem and blocks Phase 1. Chosen direction: private,
+  receipt-free weekly ballots (PRIVATE_ALLOCATION.md, v0.2 proposal).
 - **Rings of real creators keep a small gain** (+6–15% over honest behavior). Their
   organic audience keeps them below the insularity threshold, so only pair decay and the
   reciprocity discount apply.

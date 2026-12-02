@@ -248,3 +248,13 @@ def test_engine_is_deterministic():
     r1 = CommonsEngine(params(enable_clusters=True), acc).run_epoch(ls, ps, POOL)
     r2 = CommonsEngine(params(enable_clusters=True), acc).run_epoch(ls, ps, POOL)
     pd.testing.assert_series_equal(r1.author_income, r2.author_income)
+
+
+def test_ballot_cap_keeps_only_top_k_authors_per_voter():
+    # Voter 0 likes 5 authors; older posts weigh less (age decay), so the newest 2 are the top 2.
+    ps = posts([(10 + i, 1 + i, -10.0 * i, ) for i in range(5)])
+    ls = likes([(0, 10 + i, 1.0) for i in range(5)])
+    full = CommonsEngine(params(), accounts(7)).run_epoch(ls, ps, POOL).likes.set_index("post").w
+    capped = CommonsEngine(params(ballot_max_authors=2), accounts(7)).run_epoch(ls, ps, POOL).likes.set_index("post").w
+    assert capped[10] == pytest.approx(full[10]) and capped[11] == pytest.approx(full[11])
+    assert (capped[[12, 13, 14]] == 0).all()

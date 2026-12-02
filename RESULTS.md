@@ -186,9 +186,9 @@ proposing for v0.2. Nothing in the parameter space touches like-buying.
 The design questions raised by Phase 0 are settled (see "Design decisions" above).
 Engineering, in order:
 
-1. Design and simulate a like-buying defense (THREAT_MODEL #9). Candidates: a slashable
-   seller-side stake per like, ramp-up weight for first-time likers of an author, public
-   "unrelated first-like" statistics for juries.
+1. Like-buying (THREAT_MODEL #9): graph-based defenses were simulated and rejected
+   (LIKE_BUYING.md). Chosen direction: private receipt-free ballots (PRIVATE_ALLOCATION.md);
+   its tally circuit must be built and benchmarked in a Phase 1 spike.
 2. Choose δ (0.6–0.8) with an honest-loyalty check: δ = 0.6 cuts ring and sybil gains by
    more than half and brings the top 1% to 16.9%, at the cost of repeat likes from loyal
    fans.

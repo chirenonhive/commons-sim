@@ -72,3 +72,46 @@ def test_heuristic_tiers(raw):
     assert tiers["bob"] == 1  # 12 days old
     assert tiers["carol"] == 2  # old, authored c1 (received alice's like)
     assert (hr.assign_tiers(acc.reset_index(), "all_human", 0.0) == 2).all()
+
+
+def test_prepare_encodes_categories(raw):
+    posts = pd.read_parquet(raw / "posts.parquet")
+    acc = pd.read_parquet(raw / "accounts.parquet").set_index("name")
+    cat = posts.set_index("author").category
+    assert cat[acc.loc["bob", "id"]] >= 0 and cat[acc.loc["alice", "id"]] >= 0
+    assert cat[acc.loc["bob", "id"]] != cat[acc.loc["alice", "id"]]
+    assert cat[acc.loc["carol", "id"]] == -1  # post unknown to comments_table
+
+
+def _inject_inputs():
+    # 10 accounts; accounts 0-5 liked >= 3 posts in category 7 last epoch, 6-9 liked category 8.
+    prev = pd.DataFrame({"voter": [v for v in range(10) for _ in range(3)],
+                         "post": [100 + v * 3 + k for v in range(10) for k in range(3)], "t": 0.0})
+    posts = pd.DataFrame({"post": range(100, 130), "author": 0, "created": 0.0,
+                          "category": [7 if p < 118 else 8 for p in range(100, 130)]})
+    cur = pd.DataFrame({"voter": list(range(10)), "post": [100] * 10, "t": 7.5})
+    tiers = np.array([2, 2, 2, 0, 2, 2, 2, 2, 2, 2])
+    return cur, prev, posts, tiers
+
+
+def test_inject_buyers_random_and_topic_sellers():
+    cur, prev, posts, tiers = _inject_inputs()
+    likes, new_posts = hr.inject_buyers(1, 7.0, cur, prev, posts, tiers, n_acc=10, cat_x=7,
+                                        post_base=1000, n_likes=4, seed=0)
+    assert set(new_posts.author) == {10, 11} and (new_posts.category == 7).all()
+    rnd = likes[likes.post.isin(new_posts[new_posts.author == 10].post)]
+    top = likes[likes.post.isin(new_posts[new_posts.author == 11].post)]
+    assert len(rnd) == 4 and len(top) == 4
+    assert (tiers[rnd.voter] >= 1).all() and (tiers[top.voter] >= 1).all()
+    assert set(top.voter) <= {0, 1, 2, 4, 5}  # active in category 7, tier >= 1
+    assert (likes.t.to_numpy() >= 7.0).all() and (likes.t.to_numpy() < 14.0).all()
+
+
+def test_stranger_flags_use_rolling_window_share_and_volume():
+    rows = []
+    for e in range(4):
+        rows += [(1, 1.0, 0.9, 30, e), (2, 1.0, 0.5, 30, e), (3, 1.0, 0.95, 5, e)]
+    df = pd.DataFrame(rows, columns=["author", "w", "stranger_w", "likers", "epoch"])
+    f = hr.stranger_flags(df, window=4, share=0.8, min_likers=20)
+    flagged = f[f.flagged]
+    assert set(zip(flagged.author, flagged.epoch)) == {(1, 3)}

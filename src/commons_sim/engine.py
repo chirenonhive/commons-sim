@@ -49,6 +49,12 @@ class Params:
     rep_drift_per_month: float = 0.10
     rep_max: float = 1.5
     rep_min: float = 0.5
+    like_context: str = "none"  # "none" (v0.1) or "affinity" (v0.2 proposal, SPEC §3a)
+    ctx_new: float = 0.25  # weight of a like with no context (stranger to author and topic)
+    ctx_lift: float = 3.0  # voter's category share / population share that gives full context
+    ctx_min_likes: int = 3  # likes in the category (window) needed for any topic context
+    ctx_window_days: float = 30.0
+    ballot_max_authors: int = 0  # v0.2 private ballots: max authors a voter supports per epoch (0 = no limit)
     seed: int = 0
 
     @property
@@ -98,6 +104,7 @@ class CommonsEngine:
                 "t": pd.Series(dtype="float64"),
                 "w": pd.Series(dtype="float64"),
                 "valid": pd.Series(dtype="bool"),
+                "category": pd.Series(dtype="int64"),
             }
         )
         self.recent_posts = pd.DataFrame(
@@ -137,7 +144,10 @@ class CommonsEngine:
         e1 = e0 + p.epoch_days
         zeros = pd.Series(np.zeros(self.N), index=pd.RangeIndex(self.N))
 
-        posts = posts[["post", "author", "created"]]
+        if "category" in posts:
+            posts = posts[["post", "author", "created", "category"]]
+        else:
+            posts = posts[["post", "author", "created"]].assign(category=-1)
         new_recent = posts[(posts.created >= e1 - p.ring_window_days) & (posts.created < e1)]
         self.recent_posts = (
             pd.concat([self.recent_posts, new_recent], ignore_index=True)
@@ -168,6 +178,12 @@ class CommonsEngine:
         n = (L.n_prev + L.n_cur).to_numpy(dtype=float)
         age = np.maximum(0.0, L.t.to_numpy() - L.created.to_numpy())
         raw = np.where(valid, p.delta ** n * 0.5 ** (age / p.age_half_life), 0.0)
+        ctx = np.ones(len(L))
+        if p.like_context in ("affinity", "flag") and len(L):
+            ctx = self._context(L, v, a, e0)
+            if p.like_context == "affinity":  # "flag": compute and report only (jury trigger)
+                raw = raw * ctx
+        L["ctx"] = ctx
         L["raw"] = raw
 
         # --- budget normalization (§4) -------------------------------------
@@ -188,6 +204,13 @@ class CommonsEngine:
             factor[over] = limit[over] / pair_sum[over]
             w = w * factor
             L = L.drop(columns="w0")
+        if p.ballot_max_authors > 0 and len(v):
+            # Private-ballot size limit: each voter keeps only their top-K authors this epoch.
+            pa = pd.DataFrame({"voter": v, "author": a, "w": w}).groupby(["voter", "author"], sort=True).w.sum()
+            pa = pa.reset_index().sort_values(["voter", "w", "author"], ascending=[True, False, True], kind="stable")
+            keep = pa[pa.groupby("voter").cumcount() < p.ballot_max_authors]
+            ok = np.isin(self._pair_key(v, a), self._pair_key(keep.voter, keep.author))
+            w = np.where(ok, w, 0.0)
 
         # --- ring detection (§5) --------------------------------------------
         win = pd.concat(
@@ -283,10 +306,10 @@ class CommonsEngine:
         self.rep = np.clip(self.rep + p.rep_gain * confirmers_per_author, p.rep_min, p.rep_max)
 
         # --- history ---------------------------------------------------------
-        keep = max(p.decay_window_days, p.ring_window_days, p.discovery_max_age_days) + p.epoch_days
+        keep = max(p.decay_window_days, p.ring_window_days, p.discovery_max_age_days, p.ctx_window_days) + p.epoch_days
         if len(L):
             self.history = pd.concat(
-                [self.history, L[["voter", "post", "author", "t", "w", "valid"]]], ignore_index=True
+                [self.history, L[["voter", "post", "author", "t", "w", "valid", "category"]]], ignore_index=True
             )
         self.history = self.history[self.history.t >= e1 - keep].reset_index(drop=True)
         self.epoch += 1
@@ -300,6 +323,29 @@ class CommonsEngine:
         )
 
     # -- internals ---------------------------------------------------------
+    def _context(self, L: pd.DataFrame, v: np.ndarray, a: np.ndarray, e0: float) -> np.ndarray:
+        """SPEC §3a: 1 if the voter liked this author in the window before the epoch;
+        otherwise ctx_new, raised toward 1 by the voter's interest in the post's category
+        relative to the population (lift; full at ctx_lift, none at lift <= 1 or with fewer
+        than ctx_min_likes likes there). Current-epoch likes never count."""
+        p = self.p
+        H = self.history
+        hw = H[H.valid & (H.t >= e0 - p.ctx_window_days) & (H.t < e0)]
+        if hw.empty:
+            return np.full(len(L), p.ctx_new)
+        prior = np.isin(self._pair_key(v, a), np.unique(self._pair_key(hw.voter, hw.author)))
+        cat = L.category.to_numpy(dtype=np.int64)
+        per_vc = hw.groupby(["voter", "category"]).size()
+        per_v = hw.groupby("voter").size()
+        c = per_vc.reindex(pd.MultiIndex.from_arrays([v, cat])).fillna(0.0).to_numpy()
+        tot = per_v.reindex(v).fillna(0.0).to_numpy()
+        share_v = np.divide(c, tot, out=np.zeros(len(L)), where=tot > 0)
+        share_all = (hw.groupby("category").size() / len(hw)).reindex(cat).fillna(0.0).to_numpy()
+        lift = np.divide(share_v, share_all, out=np.zeros(len(L)), where=share_all > 0)
+        lift[(cat < 0) | (c < p.ctx_min_likes)] = 0.0
+        topic = p.ctx_new + (1 - p.ctx_new) * np.clip((lift - 1.0) / (p.ctx_lift - 1.0), 0.0, 1.0)
+        return np.where(prior, 1.0, topic)
+
     def _discovery_excess(self, L, conf, posts, e0, e1, disc_pool):
         """SPEC §7: pay early likers of this epoch's new posts for picking better than the
         average new post. A voter who likes every new post scores zero."""

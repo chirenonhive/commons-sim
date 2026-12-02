@@ -1,0 +1,53 @@
+{
+ "rule": "v0.1",
+ "personhood": "heuristic",
+ "overrides": {
+  "ballot_max_authors": 20
+ },
+ "epochs": 52,
+ "inject": false,
+ "params": {
+  "variant": "v0.1",
+  "epoch_days": 7.0,
+  "tier_mult": [
+   0.0,
+   0.5,
+   1.0,
+   1.0
+  ],
+  "stake_unit": 1000.0,
+  "stake_cap": 4.0,
+  "wp_stake_cap": 316.0,
+  "delta": 0.8,
+  "decay_window_days": 30.0,
+  "age_half_life": 30.0,
+  "full_likes_per_epoch": 20.0,
+  "per_author_cap": 0.25,
+  "pair_discount": 0.5,
+  "enable_clusters": true,
+  "ring_window_days": 30.0,
+  "ring_min_edge_likes": 2,
+  "ring_min_size": 3,
+  "ring_insularity": 0.7,
+  "ring_coverage": 0.5,
+  "ring_floor": 0.2,
+  "discovery_share": 0.0,
+  "discovery_max_likers": 20,
+  "discovery_min_confirmers": 3,
+  "discovery_min_degree": 5,
+  "discovery_max_age_days": 30.0,
+  "discovery_scoring": "excess",
+  "discovery_hub_degree": 1000,
+  "rep_gain": 0.002,
+  "rep_drift_per_month": 0.1,
+  "rep_max": 1.5,
+  "rep_min": 0.5,
+  "like_context": "none",
+  "ctx_new": 0.25,
+  "ctx_lift": 3.0,
+  "ctx_min_likes": 3,
+  "ctx_window_days": 30.0,
+  "ballot_max_authors": 20,
+  "seed": 0
+ }
+}
