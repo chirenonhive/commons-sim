@@ -4,6 +4,10 @@ Phase 0 of [Commons](<Commons A Social Blockchain Built on Hive's Lessons.md>): 
 writing any chain code, that the reward design spreads rewards more evenly than Hive and
 that farming does not pay.
 
+Results announced on Hive: [I replayed 12 months of Hive votes under a different reward
+system. Here's what broke.](https://peakd.com/hive-139531/@chiren/i-replayed-12-months-of-hive-votes-under-a-different-reward-system-heres-what-broke)
+Attacks and critiques are welcome there or as GitHub issues.
+
 | File | What it is |
 | --- | --- |
 | [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation) |
