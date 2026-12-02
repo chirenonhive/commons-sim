@@ -221,8 +221,39 @@ def inject_buyers(e: int, day: float, L: pd.DataFrame, L_prev: pd.DataFrame, pos
     return pd.DataFrame(rows, columns=["voter", "post", "t"]), new_posts
 
 
+def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
+                  base_tag: str = "v0.1_heuristic") -> tuple[pd.DataFrame, np.ndarray, pd.Series]:
+    """Red-team author splitting (REDTEAM_1.md). Moves posts to new author ids n_acc.. and
+    returns (posts, owner, orig): owner[i] is the real account behind new id n_acc + i, orig maps
+    each moved post to its real author.
+      top1:K  every post of the top-1% authors of `base_tag` goes to one of K pen-names (post % K);
+              the owner keeps voting, readers' likes now spread over K authors (less pair decay).
+      self:K  every post its author self-liked in the window goes to one of K alts of that author,
+              so the self-like counts (Tier 0 authors can receive pool income, SPEC §1)."""
+    if mode == "top1":
+        pa = pd.read_parquet(Path("results/hive") / base_tag / "per_account.parquet")
+        pa = pa[pa.author_income > 0].sort_values("author_income", ascending=False)
+        owners_all = pa.id.to_numpy()[: max(1, int(round(0.01 * len(pa))))]
+        sel = posts.author.isin(owners_all).to_numpy()
+    elif mode == "self":
+        con = duckdb.connect()
+        lk = f"read_parquet('{(PREP / 'likes').as_posix()}/*/*.parquet')"
+        pp = f"read_parquet('{(PREP / 'posts.parquet').as_posix()}')"
+        selfp = con.execute(f"select distinct l.post from {lk} l join {pp} p on p.post = l.post "
+                            f"where l.voter = p.author").df().post.to_numpy()
+        sel = posts.post.isin(selfp).to_numpy()
+    else:
+        raise ValueError(mode)
+    owners = np.unique(posts.author.to_numpy()[sel])
+    rank = np.searchsorted(owners, posts.author.to_numpy()[sel])
+    posts = posts.copy()
+    orig = pd.Series(posts.author.to_numpy()[sel], index=posts.post.to_numpy()[sel])
+    posts.loc[sel, "author"] = n_acc + rank * k + (posts.post.to_numpy()[sel] % k)
+    return posts, np.repeat(owners, k), orig
+
+
 def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None,
-        inject: bool = False) -> Path:
+        inject: bool = False, split: str | None = None) -> Path:
     cfg = load_config("configs/default.toml")
     eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **overrides,
            "variant": "whitepaper" if rule == "whitepaper" else "v0.1"}
@@ -235,7 +266,17 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
     start, end, *_ = _window()
     n_epochs = int((end - start).days // 7) if epochs is None else epochs
     n_acc = len(acc)
-    n_tot = n_acc + (2 if inject else 0)
+    owner = np.zeros(0, dtype=np.int64)
+    drop_self = None
+    if split:
+        if inject:
+            raise ValueError("--split and --inject can't be combined")
+        mode, k = split.split(":")
+        posts, owner, orig = split_authors(posts, n_acc, mode, int(k))
+        if mode == "top1":  # isolate the pen-name effect: the owner's likes on their own pen-names stay void
+            drop_self = orig
+    n_extra = len(owner)
+    n_tot = n_acc + (2 if inject else 0) + n_extra
     engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
     author_inc = np.zeros(n_tot)
     disc_inc = np.zeros(n_tot)
@@ -256,9 +297,13 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         stake = hp[month].to_numpy()
         if inject:
             tiers, stake = np.append(tiers, [2, 2]), np.append(stake, [0.0, 0.0])
+        if n_extra:  # pen-names / alts: Tier 0, no stake (they only author)
+            tiers, stake = np.append(tiers, np.zeros(n_extra, dtype=int)), np.append(stake, np.zeros(n_extra))
         engine.set_stake(stake)
         engine.set_tier(tiers)
         L = pd.read_parquet(PREP / "likes" / f"epoch={e}")[["voter", "post", "t"]]
+        if drop_self is not None:
+            L = L[(L.voter.to_numpy() != drop_self.reindex(L.post.to_numpy()).fillna(-1).to_numpy())]
         L_real = L
         inj = {}
         if inject:
@@ -300,11 +345,13 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         pd.DataFrame(log).to_csv(out / "epochs.csv", index=False)
     if author_epochs:
         pd.concat(author_epochs, ignore_index=True).to_parquet(out / "author_epochs.parquet", index=False)
-    names = acc.name.tolist() + (list(INJECTED) if inject else [])
-    pd.DataFrame({"id": np.arange(n_tot), "name": names, "author_income": author_inc / n_epochs,
+    names = acc.name.tolist() + (list(INJECTED) if inject else []) + [f"__split{i}" for i in range(n_extra)]
+    owners = np.concatenate([np.arange(n_acc + (2 if inject else 0)), owner]).astype(np.int64)
+    pd.DataFrame({"id": np.arange(n_tot), "name": names, "owner": owners, "author_income": author_inc / n_epochs,
                   "discovery_income": disc_inc / n_epochs}).to_parquet(out / "per_account.parquet", index=False)
     (out / "params.json").write_text(json.dumps(
         {"rule": rule, "personhood": personhood, "overrides": overrides, "epochs": n_epochs, "inject": inject,
+         "split": split,
          "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.__dict__.items()}}, indent=1))
     return out
 
@@ -438,6 +485,31 @@ def detect(tag: str) -> dict:
     return summary
 
 
+def split_summary(tag: str, base: str = "v0.1_heuristic") -> dict:
+    """Author-splitting runs: concentration counted per account (what the exit gate measures) and per
+    real owner, and how much the split owners gained against the unsplit baseline run."""
+    d = Path("results/hive") / tag
+    s = pd.read_parquet(d / "per_account.parquet")
+    b = pd.read_parquet(Path("results/hive") / base / "per_account.parquet").set_index("id").author_income
+    acct = s.author_income[s.author_income > 0]
+    own = s.groupby("owner").author_income.sum()
+    owners = np.unique(s.owner[s.id >= len(b)].to_numpy())
+    so, bo = own.reindex(owners).fillna(0.0), b.reindex(owners).fillna(0.0)
+    ok = bo > 0
+    res = {
+        "accounts_split_owners": int(len(owners)), "extra_accounts": int((s.id >= len(b)).sum()),
+        "top1_share_per_account": top_share(acct, 0.01), "top1_share_per_owner": top_share(own[own > 0], 0.01),
+        "top1_share_base": top_share(b[b > 0], 0.01),
+        "owners_pool_share_base": float(bo.sum() / b.sum()), "owners_pool_share_split": float(so.sum() / s.author_income.sum()),
+        "owners_income_change_pct": float(100 * (so.sum() / bo.sum() - 1)) if bo.sum() > 0 else None,
+        "owners_median_change_pct": float(100 * np.median(so[ok] / bo[ok] - 1)) if ok.any() else None,
+        "owners_gaining_over_10pct_share": float(100 * ((so[ok] / bo[ok] - 1) > 0.10).mean()) if ok.any() else None,
+    }
+    (d / "split_summary.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps(res, indent=1))
+    return res
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -450,14 +522,21 @@ def main(argv=None) -> None:
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")
     r.add_argument("--tag")
     r.add_argument("--epochs", type=int)
+    r.add_argument("--split", help="author splitting (REDTEAM_1.md): top1:K or self:K")
     s = sub.add_parser("summary")
     s.add_argument("tags", nargs="*")
+    ss = sub.add_parser("splitsum")
+    ss.add_argument("tag")
+    ss.add_argument("--base", default="v0.1_heuristic")
     f = sub.add_parser("flagged")
     f.add_argument("--on", default="v0.1_heuristic")
     f.add_argument("--off", default="v0.1_heuristic_noring")
     dt = sub.add_parser("detect")
     dt.add_argument("tag", nargs="?", default="buy_flag")
     args = ap.parse_args(argv)
+    if args.cmd == "splitsum":
+        split_summary(args.tag, args.base)
+        return
     if args.cmd == "detect":
         detect(args.tag)
         return
@@ -474,7 +553,7 @@ def main(argv=None) -> None:
             k, val = kv.split("=", 1)
             ov[k] = json.loads(val)
         tag = args.tag or f"{args.rule}_{args.personhood}" + "".join(f"_{k}{v}" for k, v in ov.items())
-        run(args.rule, args.personhood, ov, tag, args.epochs, args.inject)
+        run(args.rule, args.personhood, ov, tag, args.epochs, args.inject, args.split)
     elif args.cmd == "summary":
         print(summarize(args.tags).to_string(index=False))
 

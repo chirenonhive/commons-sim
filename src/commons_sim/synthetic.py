@@ -18,6 +18,23 @@ Strategies (``WorldConfig.strategy``):
   buyer_topic same, but only from honest users active in the buyer's own topic
   buyer_pool  same, from a fixed pool of buy_pool_size hired sellers who are also paid to make
               warm_likes likes on popular posts in the buyer's topic every epoch (to build context)
+
+Red-team strategies (REDTEAM_1.md):
+  ring_burst      ring of real creators that saves up pair decay: each member likes every partner post
+                  of the last 30 days once every burst_period epochs (staggered), nothing in between
+  ring_spam_flood content-free ring that floods junk posts (flood_post_rate) and likes only
+                  flood_like_posts of each partner per epoch, keeping coverage under the threshold
+  self_alt        a staked account plus n_alts Tier 0 author accounts (free); it likes fresh alt
+                  posts, rotating so every alt is liked at most once per 30 days (no pair decay)
+  sybil_ballot    sybil farm under private ballots: each sybil likes the main account and fill_likes
+                  outside posts (to fill D_v), then puts the per-author cap on the main account
+  ring_ballot     ballot_ring_size real creators; each likes one post of ballot_ring_degree partners
+                  (directed, no reciprocal pairs) plus fill_likes outside posts, then caps them
+  buyer_alloc     like buyer whose compliant sellers also put the per-author cap on the buyer
+  buyer_pen       buyer with one Tier 0 pen-name per hired seller; the pen-name's pool income is a
+                  receipt for that seller's private ballot (last_compliance records the truth)
+  grief           n_griefers Tier 1 accounts like every post of the honest niche community to push
+                  it over the ring-detection thresholds
 """
 
 from __future__ import annotations
@@ -28,7 +45,9 @@ import numpy as np
 import pandas as pd
 
 STRATEGIES = ("none", "self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray", "buyer",
-              "buyer_topic", "buyer_pool")
+              "buyer_topic", "buyer_pool", "ring_burst", "ring_spam_flood", "self_alt", "sybil_ballot",
+              "ring_ballot", "buyer_alloc", "buyer_pen", "grief")
+BALLOT_COLUMNS = ["voter", "author", "target", "keep_rest"]
 
 
 @dataclass
@@ -59,6 +78,16 @@ class WorldConfig:
     buy_pool_size: int = 100
     warm_likes: int = 3
     bribe_compliance: float = 1.0  # share of paid likes the seller actually allocates (private ballots)
+    burst_period: int = 5  # ring_burst: epochs between a member's bursts (5 x 7 days > 30-day decay window)
+    flood_post_rate: float = 30.0  # ring_spam_flood: junk posts per member per epoch
+    flood_like_posts: int = 3  # ring_spam_flood: posts of each partner a member likes per epoch
+    n_alts: int = 100  # self_alt: Tier 0 author accounts
+    alt_post_rate: float = 1.0
+    fill_likes: int = 20  # ballot strategies: outside likes per epoch that fill D_v
+    ballot_ring_size: int = 9
+    ballot_ring_degree: int = 4  # partners per member; < size / 2 keeps every pair one-directional
+    pen_post_rate: float = 3.0  # buyer_pen: posts per pen-name per epoch
+    n_griefers: int = 15
     epoch_days: float = 7.0
 
 
@@ -92,11 +121,11 @@ class World:
         self.q_median = float(np.median(quality))
         self.like_median = cfg.like_rate_median
 
-        def add(kind, n, tier, stake, post_rate, quality=None):
+        def add(kind, n, tier, stake, post_rate, quality=None, role=""):
             for _ in range(n):
                 rows.append(dict(kind=kind, tier=tier, stake=stake, topic=int(rng.integers(0, cfg.topics)),
                                  quality=self.q_median if quality is None else quality,
-                                 post_rate=post_rate, like_rate=self.like_median))
+                                 post_rate=post_rate, like_rate=self.like_median, role=role))
 
         add("probe", cfg.n_probes, 2, cfg.capital, cfg.adv_post_rate)
         s = cfg.strategy
@@ -104,23 +133,41 @@ class World:
             add(s, 1, 2, cfg.capital, cfg.self_post_rate)
         elif s == "spray":
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate)
-        elif s in ("ring", "ring_camo"):
+        elif s in ("ring", "ring_camo", "ring_burst"):
             add(s, cfg.n_ring, 2, cfg.capital / cfg.n_ring, cfg.adv_post_rate)
         elif s == "ring_spam":
             add(s, cfg.n_ring, 2, cfg.capital / cfg.n_ring, cfg.adv_post_rate, quality=cfg.spam_quality)
-        elif s in ("sybil", "sybil_camo"):
-            add(s, 1, 2, 0.0, cfg.adv_post_rate)
-            add(s, cfg.n_sybils, 1, cfg.capital / cfg.n_sybils, 0.0)
-        elif s in ("buyer", "buyer_topic", "buyer_pool"):
+        elif s == "ring_spam_flood":
+            add(s, cfg.n_ring, 2, cfg.capital / cfg.n_ring, cfg.flood_post_rate, quality=cfg.spam_quality)
+        elif s in ("sybil", "sybil_camo", "sybil_ballot"):
+            add(s, 1, 2, 0.0, cfg.adv_post_rate, role="main")
+            add(s, cfg.n_sybils, 1, cfg.capital / cfg.n_sybils, 0.0, role="sybil")
+        elif s in ("buyer", "buyer_topic", "buyer_pool", "buyer_alloc"):
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate)
+        elif s == "self_alt":
+            add(s, 1, 2, cfg.capital, cfg.adv_post_rate, role="main")
+            add(s, cfg.n_alts, 0, 0.0, cfg.alt_post_rate, quality=cfg.spam_quality, role="alt")
+        elif s == "ring_ballot":
+            add(s, cfg.ballot_ring_size, 2, cfg.capital / cfg.ballot_ring_size, cfg.adv_post_rate)
+        elif s == "buyer_pen":
+            add(s, 1, 2, cfg.capital, cfg.adv_post_rate, role="main")
+            add(s, cfg.buy_likes_per_epoch, 0, 0.0, cfg.pen_post_rate, quality=cfg.spam_quality, role="pen")
+        elif s == "grief":
+            add(s, cfg.n_griefers, 1, cfg.capital / cfg.n_griefers, 0.0)
         self.accounts = pd.DataFrame(rows)
+        self.accounts["role"] = self.accounts["role"].fillna("") if "role" in self.accounts else ""
         self.N = len(self.accounts)
         self.pool_sellers: list[int] = []
-        if s == "buyer_pool":
+        self.last_ballots = pd.DataFrame(columns=BALLOT_COLUMNS)
+        self.last_compliance: dict[int, bool] = {}
+        self._adv_liked: set[tuple[int, int]] = set()
+        self._alt_last: dict[int, int] = {}
+        if s in ("buyer_pool", "buyer_pen"):
             acc = self.accounts
             cand = acc.index[(acc.kind == "honest") & (acc.tier >= 1)].to_numpy()
             prng = np.random.default_rng([cfg.seed, 777_777])
-            self.pool_sellers = sorted(prng.choice(cand, size=min(cfg.buy_pool_size, len(cand)), replace=False).tolist())
+            size = cfg.buy_pool_size if s == "buyer_pool" else cfg.buy_likes_per_epoch
+            self.pool_sellers = sorted(prng.choice(cand, size=min(size, len(cand)), replace=False).tolist())
 
         # Follow graph: honest/niche/probe accounts follow ~follows_mean others,
         # preferring good and same-topic authors. Niche members follow each other.
@@ -184,6 +231,8 @@ class World:
         likes = []
 
         adversarial = set()
+        self.last_ballots = pd.DataFrame(columns=BALLOT_COLUMNS)
+        self.last_compliance = {}
         if cfg.strategy != "none" and not cfg.honest_twin:
             adversarial = set(self.accounts_of(cfg.strategy))
 
@@ -228,12 +277,36 @@ class World:
             return pool
         return pool.iloc[r.choice(len(pool), size=min(k, len(pool)), replace=False)]
 
+    def _fill(self, new: pd.DataFrame, exclude: set, k: int, r) -> pd.DataFrame:
+        """k good new posts by k distinct outside authors (fresh likes that fill D_v)."""
+        pool = new[~new.author.isin(exclude)].sort_values("quality", ascending=False, kind="stable")
+        pool = pool.drop_duplicates("author").head(max(k * 5, 1))
+        if len(pool) == 0:
+            return pool
+        return pool.iloc[r.choice(len(pool), size=min(k, len(pool)), replace=False)]
+
+    def _newest_unliked(self, cand: pd.DataFrame, voter: int, author: int):
+        ps = cand[cand.author == author].sort_values("created", ascending=False, kind="stable")
+        for _, p in ps.iterrows():
+            if (voter, int(p.post)) not in self._adv_liked:
+                return p
+        return None
+
+    def _set_ballots(self, rows) -> None:
+        self.last_ballots = pd.DataFrame(rows, columns=BALLOT_COLUMNS)
+
     def _adversary_likes(self, epoch, cand, new, members):
         cfg = self.cfg
+        e0 = epoch * cfg.epoch_days
         e1 = (epoch + 1) * cfg.epoch_days
         out = []
         s = cfg.strategy
         mset = set(members)
+        if s in ("ring_burst", "ring_spam_flood", "self_alt", "sybil_ballot", "ring_ballot", "buyer_alloc",
+                 "buyer_pen", "grief"):
+            out = self._redteam_likes(epoch, cand, new, members, e0, e1)
+            self._adv_liked.update((int(v), int(p)) for v, p, _ in out)
+            return out
         if s == "self":
             (m,) = members
             for _, p in new[new.author == m].iterrows():
@@ -291,10 +364,108 @@ class World:
                     out.append((int(sv), int(p.post), min(float(p.created) + 0.2, e1 - 1e-6)))
         return out
 
+    def _redteam_likes(self, epoch, cand, new, members, e0, e1):
+        cfg = self.cfg
+        s = cfg.strategy
+        mset = set(members)
+        role = self.accounts.role
+        out: list[tuple[int, int, float]] = []
+        ballots: list[tuple[int, int, float, bool]] = []
+
+        def like(v, p, dt):
+            out.append((int(v), int(p.post), min(max(float(p.created), e0) + dt, e1 - 1e-6)))
+
+        if s == "ring_burst":
+            # A like made before e0 + period*7 - 30 is outside the decay window at the next burst.
+            cutoff = min(e0 + cfg.burst_period * cfg.epoch_days - 30.0, e1)
+            for i, v in enumerate(members):
+                if (epoch + i) % cfg.burst_period:
+                    continue
+                for p in cand[cand.author.isin(mset - {v})].itertuples(index=False):
+                    if max(float(p.created), e0) + 0.01 < cutoff:
+                        like(v, p, 0.01)
+        elif s == "ring_spam_flood":
+            for v in members:
+                for u in members:
+                    if u == v:
+                        continue
+                    ps = new[new.author == u].sort_values("created", kind="stable").head(cfg.flood_like_posts)
+                    for p in ps.itertuples(index=False):
+                        like(v, p, 0.05)
+        elif s == "self_alt":
+            main = next(m for m in members if role[m] == "main")
+            alts = [m for m in members if role[m] == "alt"]
+            ap = cand[cand.author.isin(alts) & (cand.created < e1)]
+            ap = ap[[(main, int(x)) not in self._adv_liked for x in ap.post]]
+            ap = ap.sort_values("created", ascending=False, kind="stable").drop_duplicates("author")
+            ap = ap.assign(last=[self._alt_last.get(int(x), -10**6) for x in ap.author])
+            ap = ap.sort_values(["last", "created"], ascending=[True, False], kind="stable").head(cfg.fill_likes)
+            for p in ap.itertuples(index=False):
+                like(main, p, 0.001)
+                self._alt_last[int(p.author)] = epoch
+        elif s == "sybil_ballot":
+            main = next(m for m in members if role[m] == "main")
+            sybils = [m for m in members if role[m] == "sybil"]
+            for v in sybils:
+                r = self._rng(epoch, v, 3)
+                mp = new[new.author == main]
+                if len(mp) == 0:
+                    p = self._newest_unliked(cand, v, main)
+                    mp = new.iloc[0:0] if p is None else pd.DataFrame([p])
+                for p in mp.itertuples(index=False):
+                    like(v, p, 0.05)
+                for p in self._fill(new, mset, cfg.fill_likes, r).itertuples(index=False):
+                    like(v, p, 0.5)
+                ballots.append((v, main, 1.0, False))
+        elif s == "ring_ballot":
+            n = len(members)
+            for i, v in enumerate(members):
+                r = self._rng(epoch, v, 3)
+                for k in range(1, cfg.ballot_ring_degree + 1):
+                    u = members[(i + k) % n]
+                    p = self._newest_unliked(cand, v, u)
+                    if p is not None:
+                        out.append((int(v), int(p.post), min(max(float(p.created), e0) + 0.05, e1 - 1e-6)))
+                        ballots.append((v, u, 1.0, False))
+                for p in self._fill(new, mset, cfg.fill_likes, r).itertuples(index=False):
+                    like(v, p, 0.5)
+        elif s == "buyer_alloc":
+            (m,) = members
+            r = self._rng(epoch, m, 3)
+            acc = self.accounts
+            main_posts = new[new.author == m]
+            sellers = acc.index[(acc.kind == "honest") & (acc.tier >= 1)].to_numpy()
+            if len(main_posts) and len(sellers):
+                chosen = r.choice(sellers, size=min(cfg.buy_likes_per_epoch, len(sellers)), replace=False)
+                comply = self._rng(epoch, m, 5).random(len(chosen)) < cfg.bribe_compliance
+                for j, sv in enumerate(chosen):
+                    if not comply[j]:
+                        continue
+                    like(sv, main_posts.iloc[j % len(main_posts)], 0.2)
+                    ballots.append((int(sv), m, 1.0, True))
+        elif s == "buyer_pen":
+            main = next(m for m in members if role[m] == "main")
+            pens = [m for m in members if role[m] == "pen"]
+            comply = self._rng(epoch, main, 5).random(len(self.pool_sellers)) < cfg.bribe_compliance
+            for j, sv in enumerate(self.pool_sellers):
+                p = self._newest_unliked(cand, sv, pens[j % len(pens)])
+                if p is None:
+                    continue
+                like(sv, p, 0.2)
+                ballots.append((int(sv), pens[j % len(pens)], 1.0 if comply[j] else 0.0, True))
+                self.last_compliance[int(sv)] = bool(comply[j])
+        elif s == "grief":
+            niche_posts = new[new.author.isin(self.accounts_of("niche"))]
+            for g in members:
+                for p in niche_posts.itertuples(index=False):
+                    like(g, p, 0.1)
+        self._set_ballots(ballots)
+        return out
+
     def paid_actions_per_epoch(self) -> int:
         """Likes the attacker pays for each epoch (for break-even price per paid action)."""
         s = self.cfg.strategy
-        if s in ("buyer", "buyer_topic"):
+        if s in ("buyer", "buyer_topic", "buyer_alloc", "buyer_pen"):
             return self.cfg.buy_likes_per_epoch
         if s == "buyer_pool":
             return self.cfg.buy_likes_per_epoch + len(self.pool_sellers) * self.cfg.warm_likes
