@@ -177,6 +177,87 @@ def test_two_way_membership_stops_pure_likers_from_flagging_a_community():
     assert len(flags[False]) == 1 and flags[True] == []
 
 
+def _sybil_star(n_sybils=6, epochs=3):
+    """Account 0 posts 3 times a week; sybils 1..n like every post (and nothing else)."""
+    posts, likes = [], []
+    for e in range(epochs):
+        for j in range(3):
+            pid = 100 * e + j
+            posts.append((pid, 0, 7.0 * e + j))
+            likes += [(s, pid, 7.0 * e + j + 0.1) for s in range(1, n_sybils + 1)]
+    return (pd.DataFrame(posts, columns=["post", "author", "created"]),
+            pd.DataFrame(likes, columns=["voter", "post", "t"]))
+
+
+def _run_epochs(eng, L, P, epochs=3):
+    res = None
+    for e in range(epochs):
+        res = eng.run_epoch(L[(L.t >= 7 * e) & (L.t < 7 * e + 7)], P[P.created < 7 * e + 7], 100.0)
+    return res
+
+
+@pytest.mark.parametrize("mode,flagged", [("spec", True), ("two_way", False), ("split", True)])
+def test_sybil_star_is_flagged_unless_pure_likers_are_ignored(mode, flagged):
+    P, L = _sybil_star()
+    acc = pd.DataFrame({"tier": [2] + [1] * 6, "stake": [0.0] * 7})
+    res = _run_epochs(CommonsEngine(Params(ring_member_mode=mode, pair_discount=0.0), acc), L, P)
+    assert (res.likes.m_cluster < 1).any() == flagged
+
+
+def test_split_membership_protects_the_griefed_community_but_discounts_the_griefers():
+    acc = pd.DataFrame({"tier": [2, 2, 2] + [1] * 6, "stake": [0.0] * 9})
+    posts, likes = [], []
+    for e in range(3):
+        for a in range(3):
+            for j in range(3):
+                pid = 1000 * e + 10 * a + j
+                posts.append((pid, a, 7.0 * e + j))
+                likes += [(g, pid, 7.0 * e + j + 0.1) for g in range(3, 9)]
+                if j == 0:
+                    likes += [(v, pid, 7.0 * e + 0.2) for v in range(3) if v != a]
+    P = pd.DataFrame(posts, columns=["post", "author", "created"])
+    L = pd.DataFrame(likes, columns=["voter", "post", "t"])
+    res = _run_epochs(CommonsEngine(Params(ring_member_mode="split", pair_discount=0.0), acc), L, P)
+    lk = res.likes
+    assert (lk.m_cluster[lk.voter < 3] == 1).all()  # members' likes of each other untouched
+    assert (lk.m_cluster[lk.voter >= 3] < 1).all()  # griefers' likes discounted
+
+
+def test_person_keyed_self_likes_through_an_alt_count_nothing():
+    acc = pd.DataFrame({"tier": [2, 0, 2], "stake": [0.0] * 3, "person": [0, 0, 2]})
+    L = pd.DataFrame([(0, 10, 1.0), (0, 11, 1.0)], columns=["voter", "post", "t"])
+    P = pd.DataFrame([(10, 1, 1.0), (11, 2, 1.0)], columns=["post", "author", "created"])
+    on = CommonsEngine(Params(person_keyed=True, enable_clusters=False), acc).run_epoch(L, P, 100.0)
+    off = CommonsEngine(Params(enable_clusters=False), acc).run_epoch(L, P, 100.0)
+    assert on.author_income[1] == 0.0 and off.author_income[1] > 0
+
+
+def test_person_keyed_pen_names_share_one_decay_counter():
+    acc = pd.DataFrame({"tier": [2, 2, 2], "stake": [0.0] * 3, "person": [0, 1, 1]})
+    P = pd.DataFrame([(10 + i, 1 + i % 2, 1.0) for i in range(4)], columns=["post", "author", "created"])
+    L = pd.DataFrame([(0, 10 + i, 1.0) for i in range(4)], columns=["voter", "post", "t"])
+    on = CommonsEngine(Params(person_keyed=True, enable_clusters=False), acc).run_epoch(L, P, 100.0)
+    off = CommonsEngine(Params(enable_clusters=False), acc).run_epoch(L, P, 100.0)
+    assert on.likes.w.sum() == pytest.approx((1 + .8 + .64 + .512) / 20)
+    assert off.likes.w.sum() == pytest.approx(2 * (1 + .8) / 20)
+
+
+def test_exponential_decay_remembers_a_like_from_five_weeks_ago():
+    acc = pd.DataFrame({"tier": [2, 2], "stake": [0.0, 0.0]})
+    P = pd.DataFrame([(10, 1, 1.0), (11, 1, 36.0)], columns=["post", "author", "created"])
+    empty = pd.DataFrame({"voter": pd.Series(dtype="int64"), "post": pd.Series(dtype="int64"), "t": 0.0})
+    out = {}
+    for mode in ("window", "exp"):
+        eng = CommonsEngine(Params(decay_mode=mode, enable_clusters=False, pair_discount=0.0), acc)
+        eng.run_epoch(pd.DataFrame([(0, 10, 1.0)], columns=["voter", "post", "t"]), P, 100.0)
+        for _ in range(4):
+            eng.run_epoch(empty, P, 100.0)
+        res = eng.run_epoch(pd.DataFrame([(0, 11, 36.0)], columns=["voter", "post", "t"]), P, 100.0)
+        out[mode] = float(res.likes.raw.iloc[0])
+    assert out["window"] == pytest.approx(1.0)  # 35 days ago: outside the 30-day window
+    assert out["exp"] == pytest.approx(0.8 ** (0.5 ** (34.0 / 20.79)), rel=1e-6)  # e0 = 35, like at day 1
+
+
 @pytest.mark.xfail(strict=True, reason="REDTEAM_1.md L2: engine forgets likes after ~37 days, so a re-like counts again")
 def test_a_relike_of_the_same_post_never_counts_again():
     acc = pd.DataFrame({"tier": [2, 2], "stake": [0.0, 0.0]})

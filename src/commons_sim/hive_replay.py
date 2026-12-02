@@ -255,9 +255,10 @@ def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
 def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None,
         inject: bool = False, split: str | None = None) -> Path:
     cfg = load_config("configs/default.toml")
-    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **overrides,
+    v03 = cfg["engine"].get("v03", {}) if rule == "v0.3" else {}
+    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **v03, **overrides,
            "variant": "whitepaper" if rule == "whitepaper" else "v0.1"}
-    if rule == "v0.2":  # private ballots: at most K authors per voter per epoch
+    if rule in ("v0.2", "v0.3"):  # private ballots: at most K authors per voter per epoch
         eng["ballot_max_authors"] = overrides.get("ballot_max_authors", eng.get("v02_ballot_max_authors", 20))
     params = Params.from_dict(eng)
     acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
@@ -278,6 +279,8 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
     n_extra = len(owner)
     n_tot = n_acc + (2 if inject else 0) + n_extra
     engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
+    if n_extra:  # pen-names / alts belong to their owner's person (used when person_keyed)
+        engine.set_person(np.concatenate([np.arange(n_tot - n_extra), owner]).astype(np.int64))
     author_inc = np.zeros(n_tot)
     disc_inc = np.zeros(n_tot)
     L_prev = pd.DataFrame({"voter": pd.Series(dtype="int64"), "post": pd.Series(dtype="int64"), "t": 0.0})
@@ -297,8 +300,9 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         stake = hp[month].to_numpy()
         if inject:
             tiers, stake = np.append(tiers, [2, 2]), np.append(stake, [0.0, 0.0])
-        if n_extra:  # pen-names / alts: Tier 0, no stake (they only author)
-            tiers, stake = np.append(tiers, np.zeros(n_extra, dtype=int)), np.append(stake, np.zeros(n_extra))
+        if n_extra:  # pen-names / alts: no stake; Tier 0 unless bound to their owner's person
+            extra_t = tiers[owner] if params.person_keyed else np.zeros(n_extra, dtype=int)
+            tiers, stake = np.append(tiers, extra_t), np.append(stake, np.zeros(n_extra))
         engine.set_stake(stake)
         engine.set_tier(tiers)
         L = pd.read_parquet(PREP / "likes" / f"epoch={e}")[["voter", "post", "t"]]
@@ -588,7 +592,7 @@ def main(argv=None) -> None:
     sub.add_parser("prepare")
     sub.add_parser("baseline")
     r = sub.add_parser("run")
-    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "whitepaper"])
+    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "v0.3", "whitepaper"])
     r.add_argument("--inject", action="store_true", help="add two like-buying accounts (see inject_buyers)")
     r.add_argument("--personhood", default="heuristic", choices=["heuristic", "all_human"])
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")

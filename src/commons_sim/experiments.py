@@ -57,6 +57,8 @@ def make_engine(rule: str, accounts: pd.DataFrame, eng: dict):
     if rule in FIX_RULES:  # red-team fix prototypes (REDTEAM_1.md)
         base, ov = FIX_RULES[rule]
         return make_engine(base, accounts, {**eng, **ov})
+    if rule == "v0.3":  # v0.2 plus the fixes adopted after red team 1 (configs/default.toml [engine.v03])
+        return make_engine("v0.2", accounts, {**eng, **eng.get("v03", {})})
     raise ValueError(rule)
 
 
@@ -69,6 +71,8 @@ FIX_RULES = {
     "v0.1-tier1authors": ("v0.1", {"author_min_tier": 1}),  # Tier 0 authors earn no pool income
     "v0.2-tier1authors": ("v0.2", {"author_min_tier": 1}),
     "v0.2-minsup5": ("v0.2", {"min_author_supporters": 5}),  # authors need 5 distinct supporters per epoch
+    "v0.1-ringsplit": ("v0.1", {"ring_member_mode": "split"}),  # core judged alone; pure likers still caught
+    "v0.1-decayexp": ("v0.1", {"decay_mode": "exp"}),  # exponentially weighted pair-decay count
 }
 
 
@@ -182,7 +186,7 @@ def honest_job(args):
                    top1_author_share=top_share(x, 0.01), top10_author_share=top_share(x, 0.10),
                    gini_author=gini(x), top1_total_share=top_share(tot[tot > 0], 0.01),
                    flagged_clusters=flagged.get(r, 0))
-        if (r in ("v0.2", "v0.1+context") or r in FIX_RULES) and "v0.1" in inc:
+        if (r in ("v0.2", "v0.1+context", "v0.3") or r in FIX_RULES) and "v0.1" in inc:
             b = inc["v0.1"].total.to_numpy()
             ok = honest & (b > 0)
             ch = (tot[ok] - b[ok]) / b[ok]
@@ -272,9 +276,10 @@ REDTEAM_HONEST_RULES = ["v0.1", "v0.1-noring", "v0.2", "v0.2-envelope", "v0.2-fa
 def receipt_job(args):
     """buyer_pen: can the buyer tell, from public per-author income alone, which hired sellers
     delivered in their private ballot? A seller counts as 'delivered' iff their pen-name earned."""
-    cfg, seed, compliance, rules = args
+    cfg, seed, compliance, rules = args[:4]
+    wov = args[4] if len(args) > 4 else {}
     ex = cfg["experiments"]
-    world = World(world_config(cfg, strategy="buyer_pen", seed=seed, bribe_compliance=compliance))
+    world = World(world_config(cfg, strategy="buyer_pen", seed=seed, bribe_compliance=compliance, **wov))
     pool = ex["pool_per_account"] * world.N
     engines = {r: make_engine(r, world.accounts, cfg["engine"]) for r in rules}
     pens = [m for m in world.accounts_of("buyer_pen") if world.accounts.role[m] == "pen"]
@@ -360,6 +365,56 @@ def run_redteam2(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None
         print(f"redteam2 done {time.time() - t0:.0f}s", flush=True)
 
 
+def run_redteam3(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    """Decisions 5 and 6 after red team 1: griefing fix (two-way vs split membership) and
+    pair-decay counting (30-day window vs exponential), incl. a burst attacker that adapts its period."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    rules = ["v0.1", "v0.1-twoway", "v0.1-ringsplit", "v0.1-decayexp"]
+    t_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
+    c0 = ex["capitals"][0]
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, rules + ["v0.1-noring"]) for s in ex["seeds"]])
+             for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_redteam3.csv", index=False)
+        jobs = [(t_cfg, s, c0, seed, {}) for s in ("grief", "sybil", "sybil_camo", "ring_spam", "ring_spam_flood",
+                                                   "ring", "ring_camo", "ring_burst", "buyer")
+                for seed in ex["seeds"]]
+        jobs += [(t_cfg, "ring_burst", c0, seed, {"world.burst_period": k}) for k in (3, 8) for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_redteam3.csv", index=False)
+        print(f"redteam3 done {time.time() - t0:.0f}s", flush=True)
+
+
+V03_STRATEGIES = REDTEAM_STRATEGIES + REDTEAM_BASELINES + ["self", "ring_camo", "sybil", "spray", "buyer_topic",
+                                                           "buyer_pool"]
+
+
+def run_v03(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    """The v0.3 package (v0.2 + fixes adopted after red team 1) against every attack, honest cost,
+    and the pen-name receipt check."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    rules = ["v0.1", "v0.2", "v0.3"]
+    v_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, rules) for s in ex["seeds"]]) for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_v03.csv", index=False)
+        rows = [r for rs in pool.map(receipt_job, [(cfg, seed, 0.5, rules) for seed in ex["seeds"]]) for r in rs]
+        rows += [{**r, "pen_tier": 1} for rs in pool.map(receipt_job, [(cfg, seed, 0.5, rules, {"pen_tier": 1})
+                                                                       for seed in ex["seeds"]]) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "receipt_v03.csv", index=False)
+        jobs = [(v_cfg, s, c, seed, {}) for s in V03_STRATEGIES for c in ex["capitals"] for seed in ex["seeds"]]
+        # residual attacks once pen-names / alts must be persons (the attacker pays personhood for each)
+        jobs += [(v_cfg, "buyer_pen", ex["capitals"][0], seed, {"world.pen_tier": 1}) for seed in ex["seeds"]]
+        jobs += [(v_cfg, "self_alt", ex["capitals"][0], seed, {"world.alt_tier": 1}) for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_v03.csv", index=False)
+        print(f"v03 done {time.time() - t0:.0f}s", flush=True)
+
+
 def run_all(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
     ex = cfg["experiments"]
@@ -404,7 +459,8 @@ def main(argv=None) -> None:
     ap.add_argument("--out", default="results/synthetic")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
-    ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam", "redteam2"], default="all")
+    ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam", "redteam2", "redteam3",
+                                        "v03"], default="all")
     ap.add_argument("--strategies", nargs="*", help="redteam stage: only these strategies (smoke tests)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
@@ -418,6 +474,12 @@ def main(argv=None) -> None:
         return
     if args.stage == "redteam2":
         run_redteam2(cfg, Path(args.out), args.workers)
+        return
+    if args.stage == "redteam3":
+        run_redteam3(cfg, Path(args.out), args.workers)
+        return
+    if args.stage == "v03":
+        run_v03(cfg, Path(args.out), args.workers)
         return
     if args.stage in ("all", "phase0"):
         run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)

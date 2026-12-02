@@ -88,6 +88,8 @@ class WorldConfig:
     ballot_ring_degree: int = 4  # partners per member; < size / 2 keeps every pair one-directional
     pen_post_rate: float = 3.0  # buyer_pen: posts per pen-name per epoch
     n_griefers: int = 15
+    pen_tier: int = 0  # buyer_pen: personhood tier of the pen-names (1 = the buyer pays for personhood)
+    alt_tier: int = 0  # self_alt: personhood tier of the alts
     epoch_days: float = 7.0
 
 
@@ -146,12 +148,12 @@ class World:
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate)
         elif s == "self_alt":
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate, role="main")
-            add(s, cfg.n_alts, 0, 0.0, cfg.alt_post_rate, quality=cfg.spam_quality, role="alt")
+            add(s, cfg.n_alts, cfg.alt_tier, 0.0, cfg.alt_post_rate, quality=cfg.spam_quality, role="alt")
         elif s == "ring_ballot":
             add(s, cfg.ballot_ring_size, 2, cfg.capital / cfg.ballot_ring_size, cfg.adv_post_rate)
         elif s == "buyer_pen":
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate, role="main")
-            add(s, cfg.buy_likes_per_epoch, 0, 0.0, cfg.pen_post_rate, quality=cfg.spam_quality, role="pen")
+            add(s, cfg.buy_likes_per_epoch, cfg.pen_tier, 0.0, cfg.pen_post_rate, quality=cfg.spam_quality, role="pen")
         elif s == "grief":
             add(s, cfg.n_griefers, 1, cfg.capital / cfg.n_griefers, 0.0)
         self.accounts = pd.DataFrame(rows)

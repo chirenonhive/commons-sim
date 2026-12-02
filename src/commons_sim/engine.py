@@ -62,6 +62,13 @@ class Params:
     author_min_tier: int = 0  # fix: authors below this personhood tier receive no pool income
     ring_cov_mode: str = "all"  # "all" (SPEC §5b) or "liked": coverage over member posts with >= 1 internal like
     ring_two_way: bool = False  # fix: a cluster member counts only if it also receives likes from the cluster
+    # "spec" | "two_way" (= ring_two_way) | "split": flag the core (members who receive likes from
+    # inside) on its own; pure likers' likes are discounted when the full cluster is flagged
+    ring_member_mode: str = "spec"
+    person_keyed: bool = False  # decision 2: pair decay, per-author cap and self-likes keyed to the person
+    decay_mode: str = "window"  # "window" (SPEC §3: count in the last 30 days) or "exp" (weighted count)
+    decay_half_life_days: float = 20.79  # exp: 30 * ln 2, so a steady like rate gives the same count
+    decay_horizon_days: float = 60.0  # exp: likes older than this are forgotten
     seed: int = 0
 
     @property
@@ -102,6 +109,9 @@ class CommonsEngine:
         self.rep = (
             accounts["rep"].to_numpy(dtype=float).copy() if "rep" in accounts else np.ones(self.N)
         )
+        # person behind each account (decision 2, `person_keyed`); default: every account its own person
+        self.person = (accounts["person"].to_numpy(dtype=np.int64).copy() if "person" in accounts
+                       else np.arange(self.N, dtype=np.int64))
         self.epoch = 0
         self.history = pd.DataFrame(
             {
@@ -129,6 +139,9 @@ class CommonsEngine:
 
     def set_tier(self, tier: np.ndarray) -> None:
         self.tier = np.asarray(tier, dtype=int).copy()
+
+    def set_person(self, person: np.ndarray) -> None:
+        self.person = np.asarray(person, dtype=np.int64).copy()
 
     def _adjacency(self, df: pd.DataFrame) -> sp.csr_matrix:
         if df.empty:
@@ -176,18 +189,29 @@ class CommonsEngine:
         L = L.reset_index(drop=True)
         v = L.voter.to_numpy(dtype=np.int64)
         a = L.author.to_numpy(dtype=np.int64)
-        valid = (self._tmult[self.tier[v]] > 0) & (v != a)
+        # decision 2: one decay counter, one per-author cap and the self-like rule per *person*
+        ak = self.person[a] if p.person_keyed else a
+        vk = self.person[v] if p.person_keyed else v
+        valid = (self._tmult[self.tier[v]] > 0) & (vk != ak)
         L["valid"] = valid
+        L["ak"] = ak
 
         # --- pair decay count n(v, a) ---------------------------------------
         H = self.history
-        hv = H[H.valid & (H.t >= e0 - p.decay_window_days)]
-        prev = hv.groupby(["voter", "author"]).size().rename("n_prev")
-        L = L.join(prev, on=["voter", "author"])
+        if p.decay_mode == "exp":  # weighted count: each earlier like counts 0.5^(age / half-life)
+            hv = H[H.valid & (H.t >= e0 - p.decay_horizon_days)]
+            hv = hv.assign(ak=self.person[hv.author.to_numpy()] if p.person_keyed else hv.author,
+                           x=0.5 ** ((e0 - hv.t) / p.decay_half_life_days))
+            prev = hv.groupby(["voter", "ak"]).x.sum().rename("n_prev")
+        else:
+            hv = H[H.valid & (H.t >= e0 - p.decay_window_days)]
+            hv = hv.assign(ak=self.person[hv.author.to_numpy()] if p.person_keyed else hv.author)
+            prev = hv.groupby(["voter", "ak"]).size().rename("n_prev")
+        L = L.join(prev, on=["voter", "ak"])
         L["n_prev"] = L["n_prev"].fillna(0)
         L["n_cur"] = 0
         if valid.any():
-            L.loc[L.valid, "n_cur"] = L[L.valid].groupby(["voter", "author"]).cumcount()
+            L.loc[L.valid, "n_cur"] = L[L.valid].groupby(["voter", "ak"]).cumcount()
         n = (L.n_prev + L.n_cur).to_numpy(dtype=float)
         age = np.maximum(0.0, L.t.to_numpy() - L.created.to_numpy())
         raw = np.where(valid, p.delta ** n * 0.5 ** (age / p.age_half_life), 0.0)
@@ -210,7 +234,7 @@ class CommonsEngine:
         w = B[v] * u * scale[v] if len(v) else np.zeros(0)
         if not p.wp and len(v):
             L["w0"] = w
-            pair_sum = L.groupby(["voter", "author"])["w0"].transform("sum").to_numpy()
+            pair_sum = L.groupby(["voter", "ak"])["w0"].transform("sum").to_numpy()
             limit = p.per_author_cap * B[v]
             over = pair_sum > limit
             factor = np.ones_like(w)
@@ -330,7 +354,8 @@ class CommonsEngine:
         self.rep = np.clip(self.rep + p.rep_gain * confirmers_per_author, p.rep_min, p.rep_max)
 
         # --- history ---------------------------------------------------------
-        keep = max(p.decay_window_days, p.ring_window_days, p.discovery_max_age_days, p.ctx_window_days) + p.epoch_days
+        keep = max(p.decay_window_days, p.ring_window_days, p.discovery_max_age_days, p.ctx_window_days,
+                   p.decay_horizon_days if p.decay_mode == "exp" else 0.0) + p.epoch_days
         if len(L):
             self.history = pd.concat(
                 [self.history, L[["voter", "post", "author", "t", "w", "valid", "category"]]], ignore_index=True
@@ -513,12 +538,29 @@ class CommonsEngine:
         ig.set_random_number_generator(random.Random(p.seed))
         part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
         comms = [set(nodes[c].tolist()) for c in part]
-        if p.ring_two_way:  # pure likers (no likes received from inside) don't count as members
-            cid = {node: ci for ci, c in enumerate(comms) for node in c}
-            wv, wa = win.voter.map(cid), win.author.map(cid)
-            inside = wv.notna().to_numpy() & (wv.to_numpy() == wa.to_numpy()) & (win.voter != win.author).to_numpy()
-            recv = set(win.author[inside].tolist())
-            comms = [c & recv for c in comms]
+        mode = "two_way" if p.ring_two_way else p.ring_member_mode
+        if mode == "spec":
+            return self._flag_clusters(comms, win, v, a)
+        # members who receive likes from inside their own community (the core)
+        cid = {node: ci for ci, c in enumerate(comms) for node in c}
+        wv, wa = win.voter.map(cid), win.author.map(cid)
+        inside = wv.notna().to_numpy() & (wv.to_numpy() == wa.to_numpy()) & (win.voter != win.author).to_numpy()
+        recv = set(win.author[inside].tolist())
+        m_core, fl_core = self._flag_clusters([c & recv for c in comms], win, v, a)
+        if mode == "two_way":  # pure likers don't count as members at all
+            return m_core, fl_core
+        # "split": the core is judged on its own; a pure liker's likes into a cluster flagged with
+        # its likers counted still get that cluster's multiplier (sybil farms stay caught)
+        m_full, fl_full = self._flag_clusters(comms, win, v, a)
+        liker = ~np.isin(v, np.fromiter(recv, dtype=np.int64, count=len(recv)))
+        m = np.where(liker, m_full, m_core)
+        core_ids = {f["cluster"] for f in fl_core}
+        return m, fl_core + [{**f, "likers_only": True} for f in fl_full if f["cluster"] not in core_ids]
+
+    def _flag_clusters(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
+        """SPEC §5b insularity/coverage test on the given communities; multipliers for likes (v, a)."""
+        p = self.p
+        m = np.ones(len(v))
         comm_of = {}
         for ci, c in enumerate(comms):
             if len(c) >= p.ring_min_size:

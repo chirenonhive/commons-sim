@@ -43,6 +43,14 @@ ballot_fans = false        # behaviour model: every voter splits D_v by like cou
 min_author_supporters = 0  # fix: authors need this many distinct supporters per epoch
 author_min_tier = 0        # fix: authors below this tier earn no pool income
 ring_cov_mode = "all"      # "liked": coverage counts only member posts with an internal like
+ring_two_way = false       # griefing fix: pure likers are not cluster members
+ring_member_mode = "spec"  # "split": core judged alone, pure likers' likes still discounted
+person_keyed = false       # decay, per-author cap and self-likes keyed to the person, not the account
+decay_mode = "window"      # "exp": exponentially weighted pair-decay count
+decay_half_life_days = 20.79
+decay_horizon_days = 60.0
+# v0.3 = v0.2 + fixes adopted after red team 1 (REDTEAM_1.md, "Decisions taken")
+v03 = { ballot_envelope = true, author_min_tier = 1, person_keyed = true, ring_member_mode = "split", decay_mode = "exp" }
 seed = 0
 
 [world]             # synthetic population (src/commons_sim/synthetic.py)
@@ -79,6 +87,8 @@ ballot_ring_size = 9       # ring_ballot
 ballot_ring_degree = 4
 pen_post_rate = 3.0        # buyer_pen
 n_griefers = 15            # grief
+pen_tier = 0               # buyer_pen: 1 = pen-names are paid-for persons
+alt_tier = 0               # self_alt: 1 = alts are paid-for persons
 
 [experiments]
 seeds = [0, 1, 2]
