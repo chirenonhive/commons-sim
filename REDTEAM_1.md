@@ -43,46 +43,85 @@ rule names, all off by default: `v0.2-envelope`, `v0.1-covliked`, `v0.1-twoway`,
 ## After the decisions: v0.3
 
 Yan's decisions (Dec 2026) are bundled as rule `v0.3` (v0.2 + `[engine] v03` in
-`configs/default.toml`; SPEC.md §13, PRIVATE_ALLOCATION.md amendments). Measured with
-`--stage v03` (`results/synthetic/*_v03.csv`, both capitals, seeds 0–2) and three real-data replays
-(`v0.3_heuristic`, `rt_v03_fans`, `rt_v03_pen_top1`).
+`configs/default.toml`; SPEC.md §13, PRIVATE_ALLOCATION.md amendments): envelope, persons earn
+(decay, caps and self-likes per person), split ring membership, 30-day window kept, δ = 0.6, and
+held pay on a committee stall. Measured with `--stage v03` (`results/synthetic/*_v03.csv`, both
+capitals, seeds 0–2) and three real-data replays (`v0.3_heuristic`, `rt_v03_fans`,
+`rt_v03_pen_top1`). The same package at δ = 0.8 is kept as `*_v03_d08.csv` and `results/hive/*_d08`.
 
-| # | Decision | Status under v0.3 | Measured |
+| # | Decision | Status under v0.3 | Measured (δ = 0.6; δ = 0.8 in brackets) |
 | --- | --- | --- | --- |
-| C1 | Envelope | **Closed** | Sybil ballots +8.7% (v0.1 +7.8%, v0.2 +240%); ring ballots +10.8%; bought allocations +303.8% = a bought like |
-| C2 | Persons earn | **Priced, not closed** | Tier 0 pen-names: decoding a coin flip (49–52%), gain +2.2%. Pen-names that are paid-for persons: decoding 97–99%, gain +59.5%, break-even 24 COM per pen-name per year |
-| H1 | Persons earn; gate per person | **Closed** on real data | Top-1% split into 5 pen-names: owners −2.5% (v0.1: +95.1%) |
-| H2 | Envelope | **Reduced, still open** | Real data, everyone edits: top-1% 22.3% (v0.2 33.4%, v0.1 19.1%) |
-| H3 | Persons earn | **Closed for free alts; priced for paid ones** | Tier 0 alts +2.0% (was +130%); alts that are persons +132.8%, break-even 23 COM per alt per year |
-| H4 | Hold and settle later: retry E+1, rotation and private re-cast E+2, spread over 4 epochs at E+4 | **Closed by design** (analytical) | A stall now only delays pay; it can't make an epoch public. Past E+4 it can cost one epoch's authors their pay (griefing, no gain) |
-| M1 | Split ring membership (my call) | **Closed** | Niche −41.3% → +25.8% at 10k (−10.3% → +57.1% at 200k); sybil farms still flagged (break-even 3.9 COM vs 3.4) |
-| M2 | Keep the 30-day window (my call) | **Open**, δ is the lever | See below |
+| C1 | Envelope | **Closed** | Sybil ballots +2.4% [+8.7%] (v0.2 +240%); ring ballots +3.7% [+10.8%]; bought allocations = a bought like |
+| C2 | Persons earn | **Priced, not closed** | Tier 0 pen-names: decoding a coin flip (48–52%), gain +2.1%. Pen-names that are paid-for persons: sole-liker decoding 97–99%, gain +18.7% [+59.5%], break-even 8.2 [24.0] COM per pen-name per year |
+| H1 | Persons earn; gate per person | **Closed** on real data | Top-1% split into 5 pen-names: owners +1.1% [−2.5%] (v0.1: +95.1%) |
+| H2 | Envelope | **Reduced, still open** | Real data, everyone edits: top-1% 20.5% [22.3%] (v0.2 33.4%, v0.1 19.1%) |
+| H3 | Persons earn | **Closed for free alts; priced for paid ones** | Tier 0 alts +2.0% (was +130%); alts that are persons +113.9% [+132.8%], break-even 21.5 [23.1] COM per alt per year |
+| H4 | Hold: retry E+1, rotation and private re-cast E+2, spread over 4 epochs at E+4 | **Closed by design** (analytical) | A stall only delays pay; it can't make an epoch public. Past E+4 it can cost one epoch's authors their pay (griefing, no gain) |
+| M1 | Split ring membership (my call) | **Closed** | Niche −41.3% under v0.1 → +11.3% [+25.8%] at 10k; −10.3% → +25.0% [+57.1%] at 200k; sybil farms still flagged |
+| M2 | Keep the 30-day window (my call), δ = 0.6 (Yan) | **Reduced** | Burst ring +10.8% [+19.0%]; steady ring +2.8% [+6.1%] |
 | L2 | First like only, permanently (SPEC §13.5) | Specified; engine unchanged so Phase 0 reproduces | strict xfail stays |
 
-Everything else is unchanged under v0.3 (ring, camouflaged ring, content-free and flooding
-rings, burst rings, sybil farms, like-buying from humans, spray: same gain as v0.2 to ±0.2 points).
+**Every attack, gain over the honest twin, capital 10,000** (`attacks_v03.csv`, `attacks_v03_d08.csv`;
+200,000 shows the same pattern):
 
-**Side effects.** Removing Tier 0 authors from the pool raises every per-like value about 16%:
-honest median +16.6% against v0.1, but also bought like 0.94 → 1.09 COM, sybil break-even
-3.4 → 3.9 COM. 15% of honest synthetic accounts (the Tier 0 authors) lose their pool income;
-top-1% 8.0% → 9.1%. On real data the persons rule can't bite, because the replay's heuristic gives
-every author Tier ≥ 1 (`hive_replay.py` `assign_tiers`); v0.3 against v0.2 moves no author by
-more than 25% (median −1.1%), top-1% 18.9%.
+| Attack | v0.1 | v0.2 | v0.3, δ = 0.8 | v0.3, δ = 0.6 |
+| --- | --- | --- | --- | --- |
+| Like-buying, click farm | +302.0% | +303.7% | +303.8% | +291.5% |
+| Like-buying, community members | +216.1% | +217.0% | +217.0% | +159.3% |
+| Like-buying, pool + warm-up | +200.0% | +200.9% | +200.9% | +123.9% |
+| Bought allocations (C1) | +302.0% | +1,589.6% | +303.8% | +291.5% |
+| Pen-names, Tier 0 (C2) | +56.9% | +776.3% | +2.2% | +2.1% |
+| Pen-names, paid-for persons | +59.9% | +793.5% | +59.5% | +18.7% |
+| Alts, Tier 0 (H3) | +130.1% | +130.6% | +2.0% | +2.0% |
+| Alts, paid-for persons | +132.3% | +132.8% | +132.8% | +113.9% |
+| Sybil farm | +8.0% | +8.0% | +8.0% | +2.4% |
+| Sybil farm using ballots (C1) | +7.8% | +240.1% | +8.7% | +2.4% |
+| Camouflaged sybil farm | +7.6% | +7.6% | +7.6% | +2.0% |
+| Ring of real creators | +6.1% | +6.1% | +6.1% | +2.8% |
+| Ring using ballots (C1) | +9.9% | +131.5% | +10.8% | +3.7% |
+| Burst ring (M2) | +19.0% | +19.1% | +19.0% | +10.8% |
+| Camouflaged ring | +9.5% | +9.5% | +9.5% | +4.0% |
+| Content-free ring | +37.7% | +37.7% | +37.7% | +3.5% |
+| Flooding content-free ring (M3) | +15.3% | +15.4% | +15.3% | +3.7% |
+| Self-voter | +1.3% | +1.3% | +1.3% | +1.3% |
+| Spray bot | −27.5% | −27.4% | −27.4% | −27.3% |
+
+**What's left.**
+- **Like-buying from real humans** is still +292% against a click farm (expected: v0.2's answer is
+  seller defection, which the simulator can't measure; see PRIVATE_ALLOCATION.md).
+- **Paid-for persons.** Every remaining pen-name, alt and sybil attack is priced by Tier 1. The
+  highest break-even is now paid alts at 21.5 COM per alt per year (sybil voters 1.3, paid
+  pen-names 8.2). Yan's decision: Phase 1 must price Tier 1 above that (~22 COM a year).
+- **H2** (everyone edits their ballot) still moves real-data top-1% from 16.8% to 20.5%.
+- **Gate 1** on real data: top-1% 16.8% under v0.3 (gate 15%, v0.1 19.1%, Hive 34.5%). Still a
+  miss, by 1.8 points.
+
+**Side effects.**
+- *Persons earn.* 15% of honest synthetic accounts (the Tier 0 authors) lose their pool income, and
+  the pool concentrates on fewer authors, so per-like values rise (bought like 0.94 → 1.13 COM
+  per like, against the click farm). On real data the persons rule can't bite, because the
+  replay's heuristic gives every author Tier ≥ 1 (`hive_replay.py` `assign_tiers`).
+- *δ = 0.6.* Synthetic: honest median +24.5% against v0.1 (incl. the Tier 0 effect); 15.10% of honest
+  accounts lose more than 10% and 15.07% more than 25% (the Tier 0 authors), so δ adds 0.03 points; the niche community −4.5% (gate: < 20%), top-1% 7.8%.
+  Real data, v0.3 at δ = 0.6 against δ = 0.8: median author +22.6%, 8.8% of authors lose more than
+  10% and 2.7% more than 25%. The losers are authors with loyal repeat likers, concentrated at
+  the top: top 1% of earners median −11.6% (57% lose more than 10%), bottom half median +29.1%.
 
 **Decision 5 (M1), how I chose.** Two-way membership (`v0.1-twoway`) stops griefing but lets
 star-shaped sybil farms go unflagged. Split membership (`ring_member_mode = "split"`) tests the
 core (members who receive likes from inside) on its own, and still gives pure likers the
 multiplier of the full community tested with them counted. Synthetic (`attacks_redteam3.csv`,
-capital 10k): griefed niche −41.3% under v0.1, +127.7% under two-way, +25.8% under split; sybil
-farms flagged every epoch under split as in v0.1 (never under two-way); honest cost none for both.
+capital 10k, δ = 0.8): griefed niche −41.3% under v0.1, +127.7% under two-way, +25.8% under split;
+sybil farms flagged every epoch under split as in v0.1 (never under two-way); honest cost none for
+both.
 
 **Decision 6 (M2), how I chose.** Exponentially weighted pair-decay counts (half-life 20.8 or 30
 days) cut the 5-week burst by 34–42%, and the attacker's best adaptation (8-week period) by ~24%,
 but raise nearly every steady attack (sybil farms +9 to +58%, flooding rings +12 to +74%, rings of
 real creators +5 to +36%; only the camouflaged ring at the 30-day half-life drops, −1%); on real
-data top-1% goes 19.1% → 19.5%.
-They don't dominate the window, so the window stays. The lever that cuts bursts *and* steady
-attacks is δ (`attacks_redteam3_delta.csv`, gain in COM/week, capital 10k):
+data top-1% goes 19.1% → 19.5%. They don't dominate the window, so the window stays. The lever that
+cuts bursts *and* steady attacks is δ (`attacks_redteam3_delta.csv`, gain in COM/week, v0.1,
+capital 10k), which Yan then set to 0.6:
 
 | Attack | δ = 0.8 | δ = 0.7 | δ = 0.6 |
 | --- | --- | --- | --- |
@@ -91,8 +130,6 @@ attacks is δ (`attacks_redteam3_delta.csv`, gain in COM/week, capital 10k):
 | Burst ring, every 8 weeks | 10.64 | 8.04 | 6.60 |
 | Flooding content-free ring | 2.68 | 1.01 | 0.70 |
 | Camouflaged sybil farm | 1.24 | 0.50 | 0.37 |
-
-δ = 0.6 costs loyal fans (RESULTS.md); v0.3 keeps 0.8 until that's decided.
 
 ## Reproduce everything
 
@@ -577,7 +614,7 @@ seed also means an attacker can compute the exact partition offline, but that is
 
 Decided by Yan in Dec 2026; outcomes and measurements are under "After the decisions: v0.3" at the top.
 Items 1–4 were his calls (all four adopted as proposed), 5–6 were delegated (split membership;
-keep the window, δ pending).
+keep the window; Yan then set δ = 0.6).
 
 1. **Envelope rule (C1, H2):** private ballots may lower an author's weight but never raise it
    above the v0.1 default. Measured: closes C1 at zero honest cost; cuts the fan effect on real

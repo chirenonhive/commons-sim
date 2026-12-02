@@ -202,32 +202,35 @@ share 8.0% either way.
 
 **Correction (red team 1).** This table only covered attackers that don't use the ballot.
 Attackers that do use it broke the first draft of rule 3, and pen-names broke it from outside.
-Gain over the honest twin, capital 10,000, 3 seeds (`--stage v03`, `results/synthetic/attacks_v03.csv`):
+Gain over the honest twin, capital 10,000, 3 seeds (`--stage v03`, `results/synthetic/attacks_v03.csv`;
+the δ = 0.8 column is `attacks_v03_d08.csv`):
 
-| Attack (REDTEAM_1) | v0.1 | v0.2 as first drafted | v0.3 |
-| --- | --- | --- | --- |
-| Sybil farm putting the cap on its main (C1) | +7.8% | +240.1% | +8.7% |
-| Ring putting the cap on each other (C1) | +9.9% | +131.5% | +10.8% |
-| Like-buyer who buys allocations, 100% delivery (C1) | +302.0% | +1,589.6% | +303.8% |
-| Like-buyer with 50 Tier 0 pen-names (C2, H1) | +56.9% | +776.3% | +2.2% |
-| ... same, buyer pays a personhood per pen-name | +59.9% | +793.5% | +59.5% |
-| 100 Tier 0 alts liked by the owner (H3) | +130.1% | +130.6% | +2.0% |
-| ... same, alts are paid-for persons | +132.3% | +132.8% | +132.8% |
-| Grief: niche community's income (M1) | −41.3% | −41.3% | +25.8% |
+| Attack (REDTEAM_1) | v0.1 | v0.2 as first drafted | v0.3 at δ = 0.8 | v0.3 |
+| --- | --- | --- | --- | --- |
+| Sybil farm putting the cap on its main (C1) | +7.8% | +240.1% | +8.7% | +2.4% |
+| Ring putting the cap on each other (C1) | +9.9% | +131.5% | +10.8% | +3.7% |
+| Like-buyer who buys allocations, 100% delivery (C1) | +302.0% | +1,589.6% | +303.8% | +291.5% |
+| Like-buyer with 50 Tier 0 pen-names (C2, H1) | +56.9% | +776.3% | +2.2% | +2.1% |
+| ... same, buyer pays a personhood per pen-name | +59.9% | +793.5% | +59.5% | +18.7% |
+| 100 Tier 0 alts liked by the owner (H3) | +130.1% | +130.6% | +2.0% | +2.0% |
+| ... same, alts are paid-for persons | +132.3% | +132.8% | +132.8% | +113.9% |
+| Grief: niche community's income (M1) | −41.3% | −41.3% | +25.8% | +11.3% |
 
-Every attack in the table above is unchanged under v0.3. Honest cost of v0.3 against v0.1
-(synthetic): the 15% of honest accounts that are Tier 0 lose their pool income; everyone else
-gains (median +16.6%, niche +17.1%), and top-1% goes from 8.0% to 9.1%. Because the pool
-concentrates on fewer authors, every per-like value rises about 16%, the attackers' too: a
-bought like 0.94 → 1.09 COM, sybil break-even 3.4 → 3.9 COM a year. On real data the persons rule
-can't be measured, because the replay's personhood heuristic gives every author Tier ≥ 1; v0.3
-moves no author by more than 25% against v0.2 (median −1.1%), and top-1% is 18.9%.
+Under v0.3 (δ = 0.6) the attacks in the first table fall: self-voter +1.3%, ring +2.8%,
+camouflaged ring +4.0%, content-free ring +3.5%, sybil farm +2.4%, spray −27.3%. Sybil
+break-even drops to 1.3 COM per sybil per year. Honest cost against v0.1 (synthetic): the 15% of
+honest accounts that are Tier 0 lose their pool income; δ = 0.6 adds 0.03 points of honest
+accounts losing more than 10%; median +24.5%, niche −4.5%, top-1% 7.8%. On real data (the
+replay's personhood heuristic gives every author Tier ≥ 1, so the persons rule can't bite there)
+top-1% is 16.8%; against v0.3 at δ = 0.8, 8.8% of authors lose more than 10%, mostly top earners
+with loyal repeat likers (top 1%: median −11.6%). Details: REDTEAM_1.md, "After the decisions".
 
 **Receipts under v0.3** (`receipt_v03.csv`, 50% compliance). With Tier 0 pen-names, decoding is a
-coin flip (49–52%), because unbound pen-names earn nothing. If the buyer pays a personhood for
-each pen-name, sole-liker decoding is back at 97–99%, and the buyer breaks even at 24 COM
-per pen-name per year. Receipt-freeness therefore holds only as far as personhood is priced
-above that.
+coin flip (48–52%), because unbound pen-names earn nothing. If the buyer pays a personhood for
+each pen-name, sole-liker decoding is back at 97–99%, and the buyer breaks even at 8.2 COM
+per pen-name per year (24 at δ = 0.8). Receipt-freeness therefore holds only as far as
+personhood is priced above that. The binding Tier 1 price is set by alts that are paid-for
+persons: 21.5 COM per alt per year.
 
 **Like-buying falls in step with defection.** Break-even price per paid action (COM), by
 the share of paid sellers who actually deliver in their private ballot:
@@ -271,7 +274,7 @@ us" contest with real people and see how much buyers actually get.
 | Default ballot | Automatic from likes | Client UI that makes changing support one tap |
 | Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
 | Envelope (rule 3) | b(v, a) ≤ d(v, a) | Circuit checks each entry against the voter's public default weights |
-| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~24 COM a year (pen-name receipts, paid alts) |
+| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~22 COM a year (decided: binding case is paid alts, 21.5) |
 | Committee stall | Hold the pool; retry at E+1, emergency rotation and private re-cast at E+2; at E+4 spread the pool over the next 4 epochs | Key generation and re-cast within one epoch; slashing that can tell fault from DoS |
 
 ## Reproduce

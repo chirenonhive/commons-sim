@@ -306,7 +306,9 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    authors on real data), Tier 0 alts self-voting (+130%), and makes per-seller receipts cost a
    personhood each. Honest cost (synthetic): the 15% of honest accounts that are Tier 0 lose their
    pool income. Residual: pen-names or alts that *are* paid-for persons still work (break-even
-   23–24 COM per account per year, REDTEAM_1 "After the decisions"), so Tier 1 must cost more.
+   23–24 COM per account per year at δ = 0.8; 21.5 for paid alts and 8.2 for paid pen-names at
+   δ = 0.6, REDTEAM_1 "After the decisions"). **Decided:** Phase 1 must price Tier 1 above
+   ~22 COM per account per year.
 2. **Gate 1 is measured per person**, not per account (pen-names moved the per-account top-1%
    from 18.7% to 13.1% while owners' real share doubled).
 3. **Private ballots: envelope** (PRIVATE_ALLOCATION.md rule 3, `ballot_envelope`).
@@ -326,7 +328,11 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    attack (sybils +9 to +58%, flooding rings +12 to +74%); real data top-1% 19.1% → 19.5%. The lever that
    cuts bursts *and* steady attacks is δ itself: at δ = 0.6 the best burst falls 39% and steady
    rings, flooding rings and sybil farms fall 51–74% (`attacks_redteam3_delta.csv`), with the
-   loyal-fan cost already noted in RESULTS.md. δ stays 0.8 in v0.3 pending that choice.
+   loyal-fan cost already noted in RESULTS.md. **Decided: δ = 0.6 in v0.3.** Measured under
+   v0.3: burst ring +10.8% (was +19.0%), content-free ring +3.5% (+37.7%), sybil farm +2.4%
+   (+8.0%); real-data top-1% 16.8% (18.9% at δ = 0.8). Cost: authors with loyal repeat likers;
+   on real data 8.8% of authors lose more than 10%, top 1% of earners median −11.6%.
+   v0.1 and v0.2 keep δ = 0.8 so their published results reproduce.
 7. **Fallback:** held pay, never public ballots. Retry at E+1, emergency committee rotation and a
    private re-cast of the held epoch at E+2, and at E+4 the pool is spread over the next 4 epochs
    (PRIVATE_ALLOCATION.md, tally committee).
