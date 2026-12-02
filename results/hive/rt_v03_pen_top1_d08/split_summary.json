@@ -1,0 +1,12 @@
+{
+ "accounts_split_owners": 136,
+ "extra_accounts": 680,
+ "top1_share_per_account": 0.1133305886536468,
+ "top1_share_per_owner": 0.1744089562142534,
+ "top1_share_base": 0.1777632326276262,
+ "owners_pool_share_base": 0.18454212117894708,
+ "owners_pool_share_split": 0.17997217630508291,
+ "owners_income_change_pct": -2.476369538113621,
+ "owners_median_change_pct": -4.645642067342548,
+ "owners_gaining_over_10pct_share": 4.411764705882353
+}

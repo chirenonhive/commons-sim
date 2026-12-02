@@ -10,11 +10,12 @@ Attacks and critiques are welcome there or as GitHub issues.
 
 | File | What it is |
 | --- | --- |
-| [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation) |
+| [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation); §13: v0.3 amendments |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Attacks, what defends against each, measured results, open risks |
 | [RESULTS.md](RESULTS.md) | Phase 0 results and exit-gate verdict |
 | [LIKE_BUYING.md](LIKE_BUYING.md) | Like-buying defenses tried (context weighting, detection) and why they fall short |
-| [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md) | v0.2 proposal: private receipt-free ballots, sizing, simulation |
+| [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md) | v0.2 private receipt-free ballots, sizing, simulation; amended for v0.3 |
+| [REDTEAM_1.md](REDTEAM_1.md) | Red team 1: attacks on v0.1/v0.2, ranked findings, and the v0.3 fixes measured |
 | `configs/default.toml` | Every parameter used for the published results |
 | `src/commons_sim/engine.py` | Commons Creator Pool engine (v0.1 and whitepaper rules) |
 | `src/commons_sim/hive_rules.py` | Simplified Hive rules for the synthetic baseline |
