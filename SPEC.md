@@ -327,4 +327,6 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    cuts bursts *and* steady attacks is δ itself: at δ = 0.6 the best burst falls 39% and steady
    rings, flooding rings and sybil farms fall 51–74% (`attacks_redteam3_delta.csv`), with the
    loyal-fan cost already noted in RESULTS.md. δ stays 0.8 in v0.3 pending that choice.
-7. **Fallback:** held pay, never public ballots (PRIVATE_ALLOCATION.md, tally committee).
+7. **Fallback:** held pay, never public ballots. Retry at E+1, emergency committee rotation and a
+   private re-cast of the held epoch at E+2, and at E+4 the pool is spread over the next 4 epochs
+   (PRIVATE_ALLOCATION.md, tally committee).

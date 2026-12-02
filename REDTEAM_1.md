@@ -54,7 +54,7 @@ Yan's decisions (Dec 2026) are bundled as rule `v0.3` (v0.2 + `[engine] v03` in
 | H1 | Persons earn; gate per person | **Closed** on real data | Top-1% split into 5 pen-names: owners −2.5% (v0.1: +95.1%) |
 | H2 | Envelope | **Reduced, still open** | Real data, everyone edits: top-1% 22.3% (v0.2 33.4%, v0.1 19.1%) |
 | H3 | Persons earn | **Closed for free alts; priced for paid ones** | Tier 0 alts +2.0% (was +130%); alts that are persons +132.8%, break-even 23 COM per alt per year |
-| H4 | Hold and settle later | **Closed by design** (analytical) | A stall now only delays pay; it can't make an epoch public |
+| H4 | Hold and settle later: retry E+1, rotation and private re-cast E+2, spread over 4 epochs at E+4 | **Closed by design** (analytical) | A stall now only delays pay; it can't make an epoch public. Past E+4 it can cost one epoch's authors their pay (griefing, no gain) |
 | M1 | Split ring membership (my call) | **Closed** | Niche −41.3% → +25.8% at 10k (−10.3% → +57.1% at 200k); sybil farms still flagged (break-even 3.9 COM vs 3.4) |
 | M2 | Keep the 30-day window (my call) | **Open**, δ is the lever | See below |
 | L2 | First like only, permanently (SPEC §13.5) | Specified; engine unchanged so Phase 0 reproduces | strict xfail stays |
@@ -613,5 +613,6 @@ keep the window, δ pending).
   M2's exponential-decay fix was measured and rejected (see v0.3 section).
 - **The honest cost of "persons earn" on real data.** The replay's personhood heuristic makes
   every author Tier ≥ 1, so the rule can't bite there; only the synthetic 15% is measured.
-- **Committee hold-and-settle (H4 fix).** Design-level only; the hold limit isn't chosen.
+- **Committee hold-and-settle (H4 fix).** Design-level only: the E+1/E+2/E+4 schedule and the
+  4-epoch spread are arguments, not simulations.
 - **Louvain disagreement on the real graph (L4).**

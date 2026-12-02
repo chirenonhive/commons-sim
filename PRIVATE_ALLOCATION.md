@@ -110,14 +110,32 @@ who delivered. Commons replaces it with a **threshold committee**:
   messages and rules. The chain verifies the proof before paying.
 - **What the committee can't do:** change, add or drop ballots (the proof would fail), or
   read ballots with fewer than 6 colluding members.
-- **What it can do:** stall. **Amended (H4):** if no valid proof arrives by the deadline, the
-  epoch's pool is **held** and paid when a valid proof for that epoch arrives (committee
-  re-run, rotated members, or post-epoch joint decryption). If none arrives within a hard limit
-  (e.g. 4 epochs), the held pool rolls into the next epoch's pool. Public default ballots are
-  never used to pay: the first draft's public fallback let anyone who could keep 4 of 9 members
-  offline (bribe or DoS) turn an epoch back into v0.1, where bought public likes count and can be
-  verified. Members are slashed only on evidence of fault, not for being offline alone (a DoS
-  victim looks the same). Honest cost: delayed pay in rare epochs.
+- **What it can do:** stall. **Amended (H4, decided Dec 2026):** if no valid proof arrives by the
+  deadline, the epoch's pool is **held**, never tallied from public default ballots. The first
+  draft's public fallback let anyone who could keep 4 of 9 members offline (bribe or DoS) turn an
+  epoch back into v0.1, where bought public likes count and can be verified. Waiting alone can't
+  fix a permanent stall: the ballots are encrypted to the committee's joint key, and if 4 members
+  are gone for good nobody can ever decrypt them. So a held epoch goes through a fixed schedule
+  (E = the held epoch, one step per epoch):
+  1. **E+1, retry.** The same committee may still post the proof. Covers outages and DoS.
+  2. **E+2, emergency rotation and re-cast.** Absent members are replaced, the new committee runs
+     a fresh key generation, and E is re-cast under the new key. The re-cast is a normal private
+     round for E: the same support sets and envelopes (computed from E's public likes and stakes,
+     which are on chain), key changes allowed, the last valid message counts. Clients re-send the
+     ballot they stored for E; voters who send nothing are handled exactly as in a normal epoch
+     (still open, REDTEAM_1 M6.7). Receipt-freeness is the same as in any other round.
+  3. **E+4, hard limit.** If E still has no valid proof, its pool is spread evenly over the next
+     4 epochs (+25% each). Spreading it out, rather than adding it all to one epoch, limits what an
+     attacker who can predict the date gains by shifting like-buying or ring activity into the
+     boosted window: each shifted like earns +25% instead of +100%. E's authors
+     lose that week's pool income; with steps 1–2 this should need a failed rotation on top of a
+     permanent stall.
+
+  Members are slashed only on evidence of fault, not for being offline alone (a DoS victim looks
+  the same). A member who withholds a share for E after a rotation has been triggered is
+  removed. Honest cost: pay delayed by 1–2 epochs in rare cases, and lost only past the hard
+  limit. A held epoch is not counted for pair decay or ring detection differently from any other:
+  those use public likes, which don't depend on the tally. (Analytical; not simulated.)
 
 ### Why it still needs v0.1's defenses
 
@@ -254,7 +272,7 @@ us" contest with real people and see how much buyers actually get.
 | Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
 | Envelope (rule 3) | b(v, a) ≤ d(v, a) | Circuit checks each entry against the voter's public default weights |
 | Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~24 COM a year (pen-name receipts, paid alts) |
-| Committee stall | Hold the pool, settle later, roll over after a hard limit | The hold limit, and slashing that can tell fault from DoS |
+| Committee stall | Hold the pool; retry at E+1, emergency rotation and private re-cast at E+2; at E+4 spread the pool over the next 4 epochs | Key generation and re-cast within one epoch; slashing that can tell fault from DoS |
 
 ## Reproduce
 

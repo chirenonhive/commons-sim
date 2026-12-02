@@ -61,7 +61,7 @@ rule `v0.3` (SPEC.md §13). Status changes against the tables above, synthetic c
 | 9 | Private-ballot abuse (cap every liked author, buy allocations) | **Closed** by the envelope: sybil ballots +8.7% (v0.2 draft: +240%) |
 | 11 | Long-con / timed bursts against the 30-day window | **Open.** Bursts every 5 weeks triple a ring's gain (+19% vs +6%). Exponential decay was tried and rejected; δ = 0.6 cuts bursts 39% and steady attacks 51–74% |
 | 13 | False positives: outsiders' likes push an honest community over the thresholds (griefing) | **Closed** by split membership: niche −41% → +26%, sybil farms still flagged, no honest cost |
-| — | Committee stall forcing a public v0.1 tally | **Closed by design**: pay is held and settled later, never tallied from public ballots |
+| — | Committee stall forcing a public v0.1 tally | **Closed by design**: pay is held, never tallied from public ballots; retry, then emergency rotation and private re-cast, then the pool is spread over 4 epochs at E+4. Residual: a permanent stall plus a failed rotation costs one epoch's authors their pay (griefing, no gain) |
 
 New assumption **A4 (persons):** v0.3's defenses against pen-names, alts and receipts all reduce
 to the price of Tier 1. The bar is now ~24 COM per account per year (it was ~7 for sybil farms).

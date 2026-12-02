@@ -50,7 +50,7 @@ decay_mode = "window"      # "exp": exponentially weighted pair-decay count
 decay_half_life_days = 20.79
 decay_horizon_days = 60.0
 # v0.3 = v0.2 + fixes adopted after red team 1 (REDTEAM_1.md, "Decisions taken")
-v03 = { ballot_envelope = true, author_min_tier = 1, person_keyed = true, ring_member_mode = "split" }
+v03 = { ballot_envelope = true, author_min_tier = 1, person_keyed = true, ring_member_mode = "split", delta = 0.6 }
 seed = 0
 
 [world]             # synthetic population (src/commons_sim/synthetic.py)

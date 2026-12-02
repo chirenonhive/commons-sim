@@ -14,6 +14,17 @@ def small(strategy, **kw):
     return World(cfg)
 
 
+def test_v03_bundles_every_adopted_decision():
+    from commons_sim.experiments import load_config
+
+    eng = load_config("configs/default.toml")["engine"]
+    p = make_engine("v0.3", pd.DataFrame({"tier": [1], "stake": [0.0]}), eng).p
+    assert (p.ballot_envelope, p.author_min_tier, p.person_keyed) == (True, 1, True)
+    assert (p.ring_member_mode, p.decay_mode, p.delta, p.ballot_max_authors) == ("split", "window", 0.6, 50)
+    # the published rules don't move
+    assert make_engine("v0.1", pd.DataFrame({"tier": [1], "stake": [0.0]}), eng).p.delta == 0.8
+
+
 def run(w, epochs):
     out = []
     for e in range(epochs):
