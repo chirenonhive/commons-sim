@@ -153,6 +153,43 @@ def test_author_min_tier_drops_tier0_authors():
     assert res.author_income[1] == 0.0 and res.author_income[2] == pytest.approx(100.0)
 
 
+def test_two_way_membership_stops_pure_likers_from_flagging_a_community():
+    """3 authors like one post of each other per epoch (coverage 1/3); 6 griefers like every post.
+    Spec: the griefers join the cluster and push it over both thresholds. Two-way: they don't count."""
+    acc = pd.DataFrame({"tier": [2, 2, 2] + [1] * 6, "stake": [0.0] * 9})
+    posts, likes = [], []
+    for e in range(3):
+        for a in range(3):
+            for j in range(3):
+                pid = 1000 * e + 10 * a + j
+                posts.append((pid, a, 7.0 * e + j))
+                likes += [(g, pid, 7.0 * e + j + 0.1) for g in range(3, 9)]
+                if j == 0:
+                    likes += [(v, pid, 7.0 * e + 0.2) for v in range(3) if v != a]
+    P = pd.DataFrame(posts, columns=["post", "author", "created"])
+    L = pd.DataFrame(likes, columns=["voter", "post", "t"])
+    flags = {}
+    for two_way in (False, True):
+        eng = CommonsEngine(Params(ring_two_way=two_way, pair_discount=0.0), acc)
+        for e in range(3):
+            res = eng.run_epoch(L[(L.t >= 7 * e) & (L.t < 7 * e + 7)], P[P.created < 7 * e + 7], 100.0)
+        flags[two_way] = res.diagnostics["flagged_clusters"]
+    assert len(flags[False]) == 1 and flags[True] == []
+
+
+@pytest.mark.xfail(strict=True, reason="REDTEAM_1.md L2: engine forgets likes after ~37 days, so a re-like counts again")
+def test_a_relike_of_the_same_post_never_counts_again():
+    acc = pd.DataFrame({"tier": [2, 2], "stake": [0.0, 0.0]})
+    P = pd.DataFrame([(10, 1, 0.0)], columns=["post", "author", "created"])
+    eng = CommonsEngine(Params(enable_clusters=False, pair_discount=0.0), acc)
+    empty = pd.DataFrame({"voter": pd.Series(dtype="int64"), "post": pd.Series(dtype="int64"), "t": 0.0})
+    eng.run_epoch(pd.DataFrame([(0, 10, 1.0)], columns=["voter", "post", "t"]), P, 100.0)
+    for e in range(1, 6):
+        eng.run_epoch(empty, P, 100.0)
+    res = eng.run_epoch(pd.DataFrame([(0, 10, 43.0)], columns=["voter", "post", "t"]), P, 100.0)
+    assert res.author_income[1] == 0.0  # SPEC §1: only the first like by v on p counts
+
+
 def test_coverage_over_liked_posts_catches_a_flooding_ring():
     """Content-free ring of 4: each member posts 20 junk posts, partners like 2 of each.
     Spec coverage = 2/20 -> not flagged; coverage over liked posts = 1 -> flagged."""

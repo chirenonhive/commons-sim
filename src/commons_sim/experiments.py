@@ -65,6 +65,7 @@ FIX_RULES = {
     "v0.2-envelope": ("v0.2", {"ballot_envelope": True}),  # ballot entry <= the author's v0.1 weight
     "v0.2-fans": ("v0.2", {"ballot_fans": True}),  # every voter splits D_v by like counts (spec-legal)
     "v0.1-covliked": ("v0.1", {"ring_cov_mode": "liked"}),  # coverage over posts with an internal like
+    "v0.1-twoway": ("v0.1", {"ring_two_way": True}),  # cluster members must also receive likes from inside
     "v0.1-tier1authors": ("v0.1", {"author_min_tier": 1}),  # Tier 0 authors earn no pool income
     "v0.2-tier1authors": ("v0.2", {"author_min_tier": 1}),
     "v0.2-minsup5": ("v0.2", {"min_author_supporters": 5}),  # authors need 5 distinct supporters per epoch

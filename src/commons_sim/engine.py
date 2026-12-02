@@ -61,6 +61,7 @@ class Params:
     min_author_supporters: int = 0  # fix: authors with fewer distinct supporting voters in the epoch get nothing
     author_min_tier: int = 0  # fix: authors below this personhood tier receive no pool income
     ring_cov_mode: str = "all"  # "all" (SPEC §5b) or "liked": coverage over member posts with >= 1 internal like
+    ring_two_way: bool = False  # fix: a cluster member counts only if it also receives likes from the cluster
     seed: int = 0
 
     @property
@@ -510,6 +511,12 @@ class CommonsEngine:
         ig.set_random_number_generator(random.Random(p.seed))
         part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
         comms = [set(nodes[c].tolist()) for c in part]
+        if p.ring_two_way:  # pure likers (no likes received from inside) don't count as members
+            cid = {node: ci for ci, c in enumerate(comms) for node in c}
+            wv, wa = win.voter.map(cid), win.author.map(cid)
+            inside = wv.notna().to_numpy() & (wv.to_numpy() == wa.to_numpy()) & (win.voter != win.author).to_numpy()
+            recv = set(win.author[inside].tolist())
+            comms = [c & recv for c in comms]
         comm_of = {}
         for ci, c in enumerate(comms):
             if len(c) >= p.ring_min_size:
