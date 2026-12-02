@@ -338,6 +338,28 @@ def run_redteam(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
             print(f"redteam/sweep done {time.time() - t0:.0f}s", flush=True)
 
 
+def run_redteam2(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    """REDTEAM_1.md follow-up: the two-way membership fix against griefing, its side effects on
+    the known ring/sybil detections and on honest accounts; rings too small to be clusters."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    rules = ["v0.1", "v0.1-twoway"]
+    t_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
+    c0 = ex["capitals"][0]
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, rules + ["v0.1-noring"]) for s in ex["seeds"]])
+             for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_redteam2.csv", index=False)
+        jobs = [(t_cfg, s, c0, seed, {}) for s in ("grief", "ring_spam", "ring_spam_flood", "sybil", "sybil_camo", "ring")
+                for seed in ex["seeds"]]
+        jobs += [(t_cfg, "grief", c0, seed, {"world.n_griefers": n}) for n in (5, 10) for seed in ex["seeds"]]
+        jobs += [(t_cfg, "ring_spam", c0, seed, {"world.n_ring": n}) for n in (2, 3) for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_redteam2.csv", index=False)
+        print(f"redteam2 done {time.time() - t0:.0f}s", flush=True)
+
+
 def run_all(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
     ex = cfg["experiments"]
@@ -382,7 +404,7 @@ def main(argv=None) -> None:
     ap.add_argument("--out", default="results/synthetic")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
-    ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam"], default="all")
+    ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam", "redteam2"], default="all")
     ap.add_argument("--strategies", nargs="*", help="redteam stage: only these strategies (smoke tests)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
@@ -393,6 +415,9 @@ def main(argv=None) -> None:
             global REDTEAM_STRATEGIES, REDTEAM_BASELINES
             REDTEAM_STRATEGIES, REDTEAM_BASELINES = list(args.strategies), []
         run_redteam(cfg, Path(args.out), args.workers, sweep=not args.quick)
+        return
+    if args.stage == "redteam2":
+        run_redteam2(cfg, Path(args.out), args.workers)
         return
     if args.stage in ("all", "phase0"):
         run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)
