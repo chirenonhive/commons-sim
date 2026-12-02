@@ -1,0 +1,404 @@
+"""Commons Creator Pool engine. Implements SPEC.md v0.1 (and the whitepaper rules
+for comparison, ``variant="whitepaper"``).
+
+Accounts are integer ids 0..N-1. Time is in days (float). Epoch e covers
+[e * epoch_days, (e + 1) * epoch_days).
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field, fields
+from typing import Any
+
+import igraph as ig
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+
+
+@dataclass
+class Params:
+    variant: str = "v0.1"  # "v0.1" or "whitepaper"
+    epoch_days: float = 7.0
+    tier_mult: tuple = (0.0, 0.5, 1.0, 1.0)
+    stake_unit: float = 1000.0
+    stake_cap: float = 4.0
+    wp_stake_cap: float = 316.0  # whitepaper: min(sqrt(S), C), C = sqrt(100k COM)
+    delta: float = 0.8
+    decay_window_days: float = 30.0
+    age_half_life: float = 30.0
+    full_likes_per_epoch: float = 20.0
+    per_author_cap: float = 0.25
+    pair_discount: float = 0.5
+    enable_clusters: bool = True
+    ring_window_days: float = 30.0
+    ring_min_edge_likes: int = 2
+    ring_min_size: int = 3
+    ring_insularity: float = 0.7
+    ring_coverage: float = 0.5
+    ring_floor: float = 0.2
+    discovery_share: float = 0.0  # v0.1: removed (SPEC §7); 0.05 in the whitepaper
+    discovery_max_likers: int = 20
+    discovery_min_confirmers: int = 3
+    discovery_min_degree: int = 5
+    discovery_max_age_days: float = 30.0
+    discovery_scoring: str = "excess"  # "excess" (v0.1), "proportional" (v0.1 draft); whitepaper = equal split
+    discovery_hub_degree: int = 1000  # accounts with more partners than this are "near" everyone
+    rep_gain: float = 0.002
+    rep_drift_per_month: float = 0.10
+    rep_max: float = 1.5
+    rep_min: float = 0.5
+    seed: int = 0
+
+    @property
+    def wp(self) -> bool:
+        return self.variant == "whitepaper"
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Params":
+        names = {f.name for f in fields(cls)}
+        kw = {k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items() if k in names}
+        return cls(**kw)
+
+
+def stake_factor(stake, p: Params):
+    s = np.maximum(np.asarray(stake, dtype=float), 0.0)
+    if p.wp:
+        out = np.minimum(np.sqrt(s), p.wp_stake_cap)
+    else:
+        out = np.minimum(1.0 + np.sqrt(s / p.stake_unit), p.stake_cap)
+    return float(out) if out.ndim == 0 else out
+
+
+@dataclass
+class EpochResult:
+    author_income: pd.Series
+    discovery_income: pd.Series
+    likes: pd.DataFrame
+    unallocated: float
+    diagnostics: dict = field(default_factory=dict)
+
+
+class CommonsEngine:
+    def __init__(self, params: Params, accounts: pd.DataFrame):
+        self.p = params
+        self.N = len(accounts)
+        self.tier = accounts["tier"].to_numpy(dtype=int).copy()
+        self.stake = accounts["stake"].to_numpy(dtype=float).copy()
+        self.rep = (
+            accounts["rep"].to_numpy(dtype=float).copy() if "rep" in accounts else np.ones(self.N)
+        )
+        self.epoch = 0
+        self.history = pd.DataFrame(
+            {
+                "voter": pd.Series(dtype="int64"),
+                "post": pd.Series(dtype="int64"),
+                "author": pd.Series(dtype="int64"),
+                "t": pd.Series(dtype="float64"),
+                "w": pd.Series(dtype="float64"),
+                "valid": pd.Series(dtype="bool"),
+            }
+        )
+        self.recent_posts = pd.DataFrame(
+            {"post": pd.Series(dtype="int64"), "author": pd.Series(dtype="int64"),
+             "created": pd.Series(dtype="float64")}
+        )
+        self._tmult = np.asarray(self.p.tier_mult, dtype=float)
+
+    # -- helpers -----------------------------------------------------------
+    def budget(self) -> np.ndarray:
+        return self._tmult[self.tier] * self.rep * stake_factor(self.stake, self.p)
+
+    def set_stake(self, stake: np.ndarray) -> None:
+        self.stake = np.asarray(stake, dtype=float).copy()
+
+    def set_tier(self, tier: np.ndarray) -> None:
+        self.tier = np.asarray(tier, dtype=int).copy()
+
+    def _adjacency(self, df: pd.DataFrame) -> sp.csr_matrix:
+        if df.empty:
+            return sp.csr_matrix((self.N, self.N), dtype=np.float32)
+        pairs = df[["voter", "author"]].drop_duplicates().to_numpy()
+        r = np.concatenate([pairs[:, 0], pairs[:, 1]])
+        c = np.concatenate([pairs[:, 1], pairs[:, 0]])
+        A = sp.csr_matrix((np.ones(len(r), dtype=np.float32), (r, c)), shape=(self.N, self.N))
+        A.data[:] = 1.0  # duplicates summed -> clamp to 1
+        return A
+
+    @staticmethod
+    def _pair_key(a, b):
+        return np.asarray(a, dtype=np.int64) * (1 << 31) + np.asarray(b, dtype=np.int64)
+
+    # -- main --------------------------------------------------------------
+    def run_epoch(self, likes: pd.DataFrame, posts: pd.DataFrame, pool: float) -> EpochResult:
+        p = self.p
+        e0 = self.epoch * p.epoch_days
+        e1 = e0 + p.epoch_days
+        zeros = pd.Series(np.zeros(self.N), index=pd.RangeIndex(self.N))
+
+        posts = posts[["post", "author", "created"]]
+        new_recent = posts[(posts.created >= e1 - p.ring_window_days) & (posts.created < e1)]
+        self.recent_posts = (
+            pd.concat([self.recent_posts, new_recent], ignore_index=True)
+            .drop_duplicates("post")
+        )
+        self.recent_posts = self.recent_posts[self.recent_posts.created >= e1 - p.ring_window_days]
+
+        L = likes[["voter", "post", "t"]].merge(posts, on="post", how="inner")
+        L = L.sort_values("t", kind="stable").drop_duplicates(["voter", "post"])
+        if not self.history.empty and not L.empty:
+            seen = self._pair_key(self.history.voter, self.history.post)
+            L = L[~np.isin(self._pair_key(L.voter, L.post), seen)]
+        L = L.reset_index(drop=True)
+        v = L.voter.to_numpy(dtype=np.int64)
+        a = L.author.to_numpy(dtype=np.int64)
+        valid = (self._tmult[self.tier[v]] > 0) & (v != a)
+        L["valid"] = valid
+
+        # --- pair decay count n(v, a) ---------------------------------------
+        H = self.history
+        hv = H[H.valid & (H.t >= e0 - p.decay_window_days)]
+        prev = hv.groupby(["voter", "author"]).size().rename("n_prev")
+        L = L.join(prev, on=["voter", "author"])
+        L["n_prev"] = L["n_prev"].fillna(0)
+        L["n_cur"] = 0
+        if valid.any():
+            L.loc[L.valid, "n_cur"] = L[L.valid].groupby(["voter", "author"]).cumcount()
+        n = (L.n_prev + L.n_cur).to_numpy(dtype=float)
+        age = np.maximum(0.0, L.t.to_numpy() - L.created.to_numpy())
+        raw = np.where(valid, p.delta ** n * 0.5 ** (age / p.age_half_life), 0.0)
+        L["raw"] = raw
+
+        # --- budget normalization (§4) -------------------------------------
+        B = self.budget()
+        u = raw / p.full_likes_per_epoch
+        U = np.bincount(v, weights=u, minlength=self.N) if len(v) else np.zeros(self.N)
+        if p.wp:
+            scale = np.divide(1.0, U, out=np.zeros(self.N), where=U > 0)
+        else:
+            scale = 1.0 / np.maximum(1.0, U)
+        w = B[v] * u * scale[v] if len(v) else np.zeros(0)
+        if not p.wp and len(v):
+            L["w0"] = w
+            pair_sum = L.groupby(["voter", "author"])["w0"].transform("sum").to_numpy()
+            limit = p.per_author_cap * B[v]
+            over = pair_sum > limit
+            factor = np.ones_like(w)
+            factor[over] = limit[over] / pair_sum[over]
+            w = w * factor
+            L = L.drop(columns="w0")
+
+        # --- ring detection (§5) --------------------------------------------
+        win = pd.concat(
+            [H[H.valid & (H.t >= e1 - p.ring_window_days)][["voter", "post", "author"]],
+             L[L.valid][["voter", "post", "author"]]],
+            ignore_index=True,
+        )
+        m_pair = np.ones(len(L))
+        if p.pair_discount > 0 and len(win):
+            cnt = win.groupby(["voter", "author"]).size()
+            c_va = cnt.reindex(pd.MultiIndex.from_arrays([v, a])).to_numpy()
+            c_av = cnt.reindex(pd.MultiIndex.from_arrays([a, v])).to_numpy()
+            c_va = np.nan_to_num(c_va, nan=0.0)
+            c_av = np.nan_to_num(c_av, nan=0.0)
+            recip = np.divide(np.minimum(c_va, c_av), c_va, out=np.zeros(len(L)), where=c_va > 0)
+            m_pair = np.where(valid, 1.0 - p.pair_discount * recip, 1.0)
+        m_cluster = np.ones(len(L))
+        flagged = []
+        if p.enable_clusters and len(win):
+            m_cluster, flagged = self._cluster_multipliers(win, v, a, e1)
+        L["m_pair"] = m_pair
+        L["m_cluster"] = m_cluster
+        w = w * m_pair * m_cluster
+        L["w"] = w
+
+        # --- discovery (§6, §7) ---------------------------------------------
+        disc = np.zeros(self.N)
+        disc_pool = p.discovery_share * pool
+        confirmers_per_author = np.zeros(self.N)
+        paid = 0.0
+        if len(L):
+            G = H[H.valid & (H.t >= e0 - p.ring_window_days) & (H.t < e0)]
+            A = self._adjacency(G)
+            deg = np.asarray(A.sum(axis=1)).ravel()
+            cand = L.valid.to_numpy() & (w > 0)
+            if not p.wp:
+                cand &= deg[v] >= p.discovery_min_degree
+                cand &= (deg[v] <= p.discovery_hub_degree) & (deg[a] <= p.discovery_hub_degree)
+            far = np.zeros(len(L), dtype=bool)
+            idx = np.flatnonzero(cand)
+            if len(idx):
+                far[idx] = self._is_far(A, v[idx], a[idx])
+            L["confirm"] = far
+            conf = L[far]
+            # reputation input: distinct distant confirmers per author
+            if len(conf):
+                dc = conf.drop_duplicates(["voter", "author"]).groupby("author").size()
+                confirmers_per_author[dc.index.to_numpy()] = dc.to_numpy()
+            if not p.wp and p.discovery_scoring == "excess":
+                disc, paid = self._discovery_excess(L, conf, posts, e0, e1, disc_pool)
+                conf = conf.iloc[0:0]  # handled
+            else:
+                conf = conf[conf.created >= e1 - p.discovery_max_age_days]
+            if len(conf) and disc_pool > 0:
+                g = conf.groupby("post").agg(nconf=("voter", "nunique"), D=("w", "sum"), t_first=("t", "min"))
+                g = g[g.nconf >= p.discovery_min_confirmers]
+                if len(g):
+                    allv = pd.concat(
+                        [H[H.valid][["voter", "post", "t", "w"]], L[L.valid][["voter", "post", "t", "w"]]],
+                        ignore_index=True,
+                    )
+                    allv = allv[allv.post.isin(g.index)].sort_values("t", kind="stable")
+                    allv["rank"] = allv.groupby("post").cumcount()
+                    allv = allv.join(g, on="post")
+                    dsc = allv[(allv["rank"] < p.discovery_max_likers) & (allv.t < allv.t_first)]
+                    if len(dsc):
+                        if p.wp:
+                            per_post = dsc.groupby("post").size()
+                            share = dsc.D / per_post.reindex(dsc.post).to_numpy()
+                        else:
+                            share = dsc.w * dsc.D
+                        tot = share.sum()
+                        if tot > 0:
+                            amt = disc_pool * share / tot
+                            disc = np.bincount(dsc.voter.to_numpy(dtype=np.int64), weights=amt.to_numpy(), minlength=self.N)
+                            paid = disc_pool
+        else:
+            L["confirm"] = False
+
+        # --- author pool (§7) -------------------------------------------------
+        author_pool = pool - paid
+        Wsum = w.sum() if len(w) else 0.0
+        if Wsum > 0:
+            ainc = np.bincount(a, weights=author_pool * w / Wsum, minlength=self.N)
+            unallocated = 0.0
+        else:
+            ainc = np.zeros(self.N)
+            unallocated = author_pool
+
+        # --- reputation (§8) ---------------------------------------------------
+        drift = (1 - p.rep_drift_per_month) ** (p.epoch_days / 30.0)
+        self.rep = 1.0 + (self.rep - 1.0) * drift
+        self.rep = np.clip(self.rep + p.rep_gain * confirmers_per_author, p.rep_min, p.rep_max)
+
+        # --- history ---------------------------------------------------------
+        keep = max(p.decay_window_days, p.ring_window_days, p.discovery_max_age_days) + p.epoch_days
+        if len(L):
+            self.history = pd.concat(
+                [self.history, L[["voter", "post", "author", "t", "w", "valid"]]], ignore_index=True
+            )
+        self.history = self.history[self.history.t >= e1 - keep].reset_index(drop=True)
+        self.epoch += 1
+
+        return EpochResult(
+            author_income=pd.Series(ainc, index=zeros.index),
+            discovery_income=pd.Series(disc, index=zeros.index),
+            likes=L,
+            unallocated=unallocated,
+            diagnostics={"flagged_clusters": flagged, "discovery_paid": paid},
+        )
+
+    # -- internals ---------------------------------------------------------
+    def _discovery_excess(self, L, conf, posts, e0, e1, disc_pool):
+        """SPEC §7: pay early likers of this epoch's new posts for picking better than the
+        average new post. A voter who likes every new post scores zero."""
+        p = self.p
+        new_ids = posts.post[(posts.created >= e0) & (posts.created < e1)].unique()
+        if len(new_ids) == 0 or disc_pool <= 0:
+            return np.zeros(self.N), 0.0
+        c = conf[conf.post.isin(new_ids)]
+        g = c.groupby("post").agg(nconf=("voter", "nunique"), D=("w", "sum"), t_first=("t", "min"))
+        g = g[g.nconf >= p.discovery_min_confirmers]
+        if g.empty:
+            return np.zeros(self.N), 0.0
+        s = pd.Series(0.0, index=pd.Index(new_ids, name="post"))
+        s[g.index] = g.D
+        s_bar = s.mean()
+        early = L[L.valid & L.post.isin(new_ids) & (L.w > 0)].sort_values("t", kind="stable")
+        early = early.assign(rank=early.groupby("post").cumcount())
+        early = early[early["rank"] < p.discovery_max_likers]
+        t_first = g.t_first.reindex(early.post).to_numpy()
+        early = early[np.isnan(t_first) | (early.t.to_numpy() < t_first)]
+        x = early.w.to_numpy() * (s.reindex(early.post).to_numpy() - s_bar)
+        score = np.bincount(early.voter.to_numpy(dtype=np.int64), weights=x, minlength=self.N)
+        tol = 1e-9 * (np.abs(x).sum() + 1e-300)
+        score = np.where(score > tol, score, 0.0)
+        if score.sum() <= 0:
+            return np.zeros(self.N), 0.0
+        return disc_pool * score / score.sum(), disc_pool
+
+    def _is_far(self, A: sp.csr_matrix, x: np.ndarray, y: np.ndarray, chunk: int = 50_000) -> np.ndarray:
+        """True where x and y are not adjacent and share no neighbour in A."""
+        keys = self._pair_key(x, y)
+        uniq, inv = np.unique(keys, return_inverse=True)
+        ux = (uniq >> 31).astype(np.int64)
+        uy = (uniq & ((1 << 31) - 1)).astype(np.int64)
+        out = np.ones(len(uniq), dtype=bool)
+        for s in range(0, len(uniq), chunk):
+            xs, ys = ux[s : s + chunk], uy[s : s + chunk]
+            adj = np.asarray(A[xs, ys]).ravel() > 0
+            common = np.asarray(A[xs].multiply(A[ys]).sum(axis=1)).ravel() > 0
+            out[s : s + chunk] = ~(adj | common)
+        return out[inv]
+
+    def _cluster_multipliers(self, win: pd.DataFrame, v: np.ndarray, a: np.ndarray, e1: float):
+        p = self.p
+        m = np.ones(len(v))
+        directed = win[win.voter != win.author].groupby(["voter", "author"]).size()
+        if directed.empty:
+            return m, []
+        und = directed.copy()
+        und.index = pd.MultiIndex.from_arrays(
+            [np.minimum(directed.index.get_level_values(0), directed.index.get_level_values(1)),
+             np.maximum(directed.index.get_level_values(0), directed.index.get_level_values(1))]
+        )
+        und = und.groupby(level=[0, 1]).sum()
+        und = und[und >= p.ring_min_edge_likes]
+        if und.empty:
+            return m, []
+        nodes = np.unique(np.concatenate([und.index.get_level_values(0), und.index.get_level_values(1)]))
+        src = np.searchsorted(nodes, und.index.get_level_values(0))
+        dst = np.searchsorted(nodes, und.index.get_level_values(1))
+        g = ig.Graph(n=len(nodes), edges=list(zip(src.tolist(), dst.tolist())))
+        ig.set_random_number_generator(random.Random(p.seed))
+        part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
+        comms = [set(nodes[c].tolist()) for c in part]
+        comm_of = {}
+        for ci, c in enumerate(comms):
+            if len(c) >= p.ring_min_size:
+                for node in c:
+                    comm_of[node] = ci
+        if not comm_of:
+            return m, []
+        cv = win.voter.map(comm_of)
+        ca = win.author.map(comm_of)
+        recv_all = win[ca.notna().to_numpy()].assign(c=ca.dropna().astype(int).to_numpy())
+        internal = recv_all[cv[ca.notna()].to_numpy() == recv_all.c.to_numpy()]
+        I = internal.groupby("c").size() / recv_all.groupby("c").size()
+        rp = self.recent_posts
+        rp = rp[rp.author.isin(comm_of.keys())]
+        posts_per_c = rp.assign(c=rp.author.map(comm_of)).groupby("c").size()
+        internal_recent = internal[internal.post.isin(rp.post)]
+        cov_num = internal_recent.drop_duplicates(["voter", "post"]).groupby("c").size()
+        sizes = pd.Series({ci: len(c) for ci, c in enumerate(comms) if len(c) >= p.ring_min_size})
+        denom = posts_per_c.reindex(sizes.index).fillna(0) * (sizes - 1)
+        cov = (cov_num.reindex(sizes.index).fillna(0) / denom.replace(0, np.nan)).fillna(0)
+        I = I.reindex(sizes.index).fillna(0)
+        hit = I > p.ring_insularity
+        if not p.wp:
+            hit &= cov > p.ring_coverage
+        flagged = []
+        mult = {}
+        for ci in sizes.index[hit.to_numpy()]:
+            mc = max(p.ring_floor, 1 - (I[ci] - p.ring_insularity) / (1 - p.ring_insularity))
+            mult[ci] = mc
+            flagged.append({"cluster": int(ci), "size": int(sizes[ci]), "insularity": float(I[ci]),
+                            "coverage": float(cov[ci]), "multiplier": float(mc)})
+        if mult:
+            cvv = np.array([comm_of.get(x, -1) for x in v])
+            caa = np.array([comm_of.get(x, -2) for x in a])
+            same = cvv == caa
+            for ci, mc in mult.items():
+                m[same & (cvv == ci)] = mc
+        return m, flagged

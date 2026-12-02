@@ -1,0 +1,208 @@
+"""Synthetic experiments: adversary gains and honest-population metrics.
+
+    uv run python -m commons_sim.experiments                    # full run, configs/default.toml
+    uv run python -m commons_sim.experiments --quick            # 1 seed, fewer epochs
+
+Writes results/synthetic/{attacks.csv,honest.csv,sweep.csv}.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import time
+import tomllib
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .engine import CommonsEngine, Params
+from .hive_rules import HiveEngine
+from .metrics import gini, top_share
+from .synthetic import World, WorldConfig
+
+WEEKS_PER_YEAR = 365 / 7
+
+
+def load_config(path: str | Path) -> dict:
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def make_engine(rule: str, accounts: pd.DataFrame, eng: dict):
+    if rule == "hive":
+        return HiveEngine(accounts)
+    if rule == "whitepaper":  # whitepaper rules, including its 5% discovery reward
+        return CommonsEngine(Params.from_dict({**eng, "variant": "whitepaper", "discovery_share": 0.05}), accounts)
+    if rule == "v0.1":
+        return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1"}), accounts)
+    if rule == "v0.1-propdisc":  # first v0.1 draft: 5% discovery, weight-proportional payout
+        return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1", "discovery_share": 0.05,
+                                               "discovery_scoring": "proportional"}), accounts)
+    if rule == "v0.1-excessdisc":  # second draft: 5% discovery, scored against the average new post
+        return CommonsEngine(Params.from_dict({**eng, "variant": "v0.1", "discovery_share": 0.05,
+                                               "discovery_scoring": "excess"}), accounts)
+    if rule == "v0.1-noring":
+        return CommonsEngine(
+            Params.from_dict({**eng, "variant": "v0.1", "pair_discount": 0.0, "enable_clusters": False}), accounts
+        )
+    raise ValueError(rule)
+
+
+def world_config(cfg: dict, **kw) -> WorldConfig:
+    w = {k: (tuple(v) if isinstance(v, list) else v) for k, v in cfg["world"].items()}
+    w.update(kw)
+    return WorldConfig(**w)
+
+
+def simulate(wcfg: WorldConfig, rules, eng: dict, epochs: int, warmup: int, pool_per_account: float):
+    """Run one world through several rule sets. Returns (world, {rule: per-account mean income per epoch})."""
+    world = World(wcfg)
+    pool = pool_per_account * world.N
+    engines = {r: make_engine(r, world.accounts, eng) for r in rules}
+    acc = {r: pd.DataFrame(0.0, index=world.accounts.index, columns=["author", "other"]) for r in rules}
+    flagged = {r: 0 for r in rules}
+    for e in range(epochs):
+        likes, posts = world.epoch_activity(e)
+        for r, en in engines.items():
+            res = en.run_epoch(likes, posts, pool)
+            if e < warmup:
+                continue
+            acc[r]["author"] += res.author_income.to_numpy()
+            other = res.curation_income if r == "hive" else res.discovery_income
+            acc[r]["other"] += other.to_numpy()
+            if r != "hive":
+                flagged[r] += len(res.diagnostics.get("flagged_clusters", []))
+    n = max(1, epochs - warmup)
+    out = {}
+    for r in rules:
+        df = acc[r] / n
+        df["total"] = df.author + df.other
+        df["kind"] = world.accounts.kind
+        out[r] = df
+    return world, out, flagged
+
+
+# ---------------------------------------------------------------------------
+def attack_job(args):
+    cfg, strategy, capital, seed, overrides = args
+    eng = {**cfg["engine"], **overrides}
+    ex = cfg["experiments"]
+    rules = ex["rules"]
+    rows = []
+    base = dict(strategy=strategy, capital=capital, seed=seed)
+    w_att, inc_att, _ = simulate(world_config(cfg, **base), rules, eng, ex["epochs"], ex["warmup_epochs"],
+                                 ex["pool_per_account"])
+    _, inc_twin, _ = simulate(world_config(cfg, **base, honest_twin=True), rules, eng, ex["epochs"],
+                              ex["warmup_epochs"], ex["pool_per_account"])
+    members = w_att.accounts_of(strategy)
+    probes = w_att.accounts_of("probe")
+    n_sybils = cfg["world"]["n_sybils"] if strategy.startswith("sybil") else 0
+    cost = n_sybils * ex["sybil_cost_per_year"] / WEEKS_PER_YEAR
+    for r in rules:
+        a = inc_att[r].loc[members, "total"].sum()
+        t = inc_twin[r].loc[members, "total"].sum()
+        gain = a - t
+        net = gain - (cost if r != "hive" else 0.0)  # Hive has no personhood cost
+        rows.append(dict(
+            **base, rule=r, accounts=len(members), attack_income=a, twin_income=t, gain=gain,
+            sybil_cost=cost if r != "hive" else 0.0, net_gain=net,
+            gain_pct_of_twin=100 * gain / t if t > 0 else np.nan,
+            probe_income=inc_twin[r].loc[probes, "total"].mean(),
+            annual_net_roi_pct=100 * net * WEEKS_PER_YEAR / capital,
+            breakeven_sybil_cost_per_year=gain * WEEKS_PER_YEAR / n_sybils if n_sybils else np.nan,
+            breakeven_price_per_bought_like=gain / cfg["world"]["buy_likes_per_epoch"] if strategy == "buyer" else np.nan,
+            **{f"ovr_{k}": v for k, v in overrides.items()},
+        ))
+    return rows
+
+
+def honest_job(args):
+    cfg, seed, overrides = (*args, {}) if len(args) == 2 else args
+    ex = cfg["experiments"]
+    rules = ["hive", "whitepaper", "v0.1", "v0.1-noring"] if not overrides else ["v0.1", "v0.1-noring"]
+    eng = {**cfg["engine"], **overrides}
+    world, inc, flagged = simulate(world_config(cfg, strategy="none", seed=seed), rules, eng,
+                                   ex["epochs"], ex["warmup_epochs"], ex["pool_per_account"])
+    rows = []
+    # Population: accounts that earned author income under any rule (authors who got likes).
+    authors = np.zeros(world.N, dtype=bool)
+    for r in rules:
+        authors |= inc[r].author.to_numpy() > 0
+    base = inc["v0.1-noring"]
+    for r in rules:
+        df = inc[r]
+        x = df.author.to_numpy()[authors]
+        tot = df.total.to_numpy()
+        honest = (df.kind == "honest").to_numpy()
+        niche = (df.kind == "niche").to_numpy()
+        row = dict(seed=seed, rule=r, authors=int(authors.sum()), **{f"ovr_{k}": v for k, v in overrides.items()},
+                   top1_author_share=top_share(x, 0.01), top10_author_share=top_share(x, 0.10),
+                   gini_author=gini(x), top1_total_share=top_share(tot[tot > 0], 0.01),
+                   flagged_clusters=flagged.get(r, 0))
+        if r.startswith("v0.1"):
+            b = base.total.to_numpy()
+            loss = np.maximum(0.0, b - tot)
+            row["honest_loss_pct"] = 100 * loss[honest].sum() / b[honest].sum()
+            row["niche_loss_pct"] = 100 * (b[niche].sum() - tot[niche].sum()) / b[niche].sum()
+            row["honest_accounts_losing_over_10pct"] = int(((b - tot) > 0.1 * b)[honest & (b > 0)].sum())
+        rows.append(row)
+    return rows
+
+
+def run_all(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        honest = [r for rows in pool.map(honest_job, [(cfg, s) for s in ex["seeds"]]) for r in rows]
+        pd.DataFrame(honest).to_csv(out / "honest.csv", index=False)
+        print(f"honest done {time.time() - t0:.0f}s", flush=True)
+        jobs = [(cfg, s, c, seed, {}) for s in ex["strategies"] for c in ex["capitals"] for seed in ex["seeds"]]
+        attacks = [r for rows in pool.map(attack_job, jobs) for r in rows]
+        pd.DataFrame(attacks).to_csv(out / "attacks.csv", index=False)
+        print(f"attacks done {time.time() - t0:.0f}s", flush=True)
+        # Content-free farming ring, with and without ring detection, to isolate the cluster rule.
+        sp_cfg = {**cfg, "experiments": {**ex, "rules": ["hive", "whitepaper", "v0.1-noring", "v0.1"]}}
+        jobs = [(sp_cfg, "ring_spam", c, seed, {}) for c in ex["capitals"] for seed in ex["seeds"]]
+        spam = [r for rows in pool.map(attack_job, jobs) for r in rows]
+        pd.DataFrame(spam).to_csv(out / "attacks_ring_spam.csv", index=False)
+        print(f"ring_spam done {time.time() - t0:.0f}s", flush=True)
+        if sweep:
+            sw_cfg = {**cfg, "experiments": {**ex, "rules": ["v0.1"]}}
+            grid = ([{"delta": d} for d in (0.6, 0.8, 0.9, 1.0)]
+                    + [{"stake_cap": c} for c in (2.0, 8.0)]
+                    + [{"full_likes_per_epoch": k} for k in (10.0, 40.0)]
+                    + [{"ring_coverage": c} for c in (0.3, 0.4)]
+                    + [{"ring_floor": f} for f in (0.0, 0.1)]
+                    + [{"pair_discount": d} for d in (0.0, 0.75)])
+            jobs = [(sw_cfg, s, ex["capitals"][0], seed, o)
+                    for s in ("ring", "ring_camo", "sybil_camo", "buyer") for o in grid for seed in ex["seeds"][:2]]
+            sweep_rows = [r for rows in pool.map(attack_job, jobs) for r in rows]
+            pd.DataFrame(sweep_rows).to_csv(out / "sweep.csv", index=False)
+            hgrid = ([{"ring_coverage": c} for c in (0.3, 0.4, 0.5)] + [{"ring_floor": f} for f in (0.0, 0.1)]
+                     + [{"pair_discount": d} for d in (0.0, 0.75)])
+            hjobs = [(cfg, seed, o) for o in hgrid for seed in ex["seeds"][:2]]
+            hrows = [r for rows in pool.map(honest_job, hjobs) for r in rows]
+            pd.DataFrame(hrows).to_csv(out / "sweep_honest.csv", index=False)
+            print(f"sweep done {time.time() - t0:.0f}s", flush=True)
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default="configs/default.toml")
+    ap.add_argument("--out", default="results/synthetic")
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config)
+    if args.quick:
+        cfg["experiments"].update(seeds=[0], epochs=8, warmup_epochs=3)
+    run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)
+
+
+if __name__ == "__main__":
+    main()

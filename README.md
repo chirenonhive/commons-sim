@@ -1,0 +1,58 @@
+# Commons — Phase 0: mechanism spec and simulator
+
+Phase 0 of [Commons](<Commons A Social Blockchain Built on Hive's Lessons.md>): check, before
+writing any chain code, that the reward design spreads rewards more evenly than Hive and
+that farming does not pay.
+
+| File | What it is |
+| --- | --- |
+| [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation) |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | Attacks, what defends against each, measured results, open risks |
+| [RESULTS.md](RESULTS.md) | Phase 0 results and exit-gate verdict |
+| `configs/default.toml` | Every parameter used for the published results |
+| `src/commons_sim/engine.py` | Commons Creator Pool engine (v0.1 and whitepaper rules) |
+| `src/commons_sim/hive_rules.py` | Simplified Hive rules for the synthetic baseline |
+| `src/commons_sim/synthetic.py` | Synthetic world: honest users, niche community, adversaries |
+| `src/commons_sim/experiments.py` | Adversary and honest-population experiments |
+| `src/commons_sim/hive_fetch.py` | Downloads 12 months of Hive votes and payouts from public HafSQL |
+| `src/commons_sim/hive_replay.py` | Replays the real Hive likes under Commons rules |
+| `src/commons_sim/report.py` | Builds `results/report.md` tables and `results/figures/` charts from `results/` |
+
+## Reproduce
+
+Requires [uv](https://docs.astral.sh/uv/). Python 3.13 is fetched automatically.
+
+```bash
+uv sync
+uv run pytest -q                                   # engine, rules, world, replay-prep tests
+
+# Synthetic adversary experiments + sweeps (~45 min on 10 cores)
+uv run python -m commons_sim.experiments
+
+# Real Hive data: 12 months from the public HafSQL database (no account needed, ~2.5 h)
+uv run python -m commons_sim.hive_fetch --start 2025-12-01 --end 2026-12-01
+uv run python -m commons_sim.hive_fetch --posts
+uv run python -m commons_sim.hive_fetch --accounts
+uv run python -m commons_sim.hive_replay prepare
+uv run python -m commons_sim.hive_replay baseline
+
+# Replays (~30 min each; run them in parallel)
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood all_human
+uv run python -m commons_sim.hive_replay run --rule whitepaper --personhood all_human
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set delta=0.6
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set delta=1.0
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set stake_cap=2.0
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set stake_cap=8.0
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic \
+    --set pair_discount=0.0 enable_clusters=false --tag v0.1_heuristic_noring
+uv run python -m commons_sim.hive_replay flagged   # largest flagged cluster, income with/without ring rules
+
+uv run python -m commons_sim.report                # results/report.md + results/figures/*.png
+```
+
+HafSQL connection settings are public (`hafsql_public`) and can be overridden with the
+`HAFSQL_HOST`, `HAFSQL_PORT`, `HAFSQL_DB`, `HAFSQL_USER` and `HAFSQL_PASSWORD` environment
+variables. Downloaded data goes to `data/` (git-ignored); `COMMONS_DATA` moves it.
+
+Everything is deterministic: the same config and seeds give the same numbers.

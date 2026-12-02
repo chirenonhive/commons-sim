@@ -1,0 +1,28 @@
+[project]
+name = "commons-sim"
+version = "0.1.0"
+description = "Commons Phase 0: reward mechanism simulator replaying Hive data"
+authors = [
+    { name = "ChirenOnHive", email = "ymorand@vimm.tv" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+    "igraph>=1.0.0",
+    "matplotlib>=3.11.2",
+    "networkx>=3.7",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
+    "scipy>=1.18.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.8,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

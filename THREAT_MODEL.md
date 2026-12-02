@@ -1,0 +1,74 @@
+# Commons threat model — reward layer, Phase 0
+
+Scope: attacks on the Creator Pool as specified in [SPEC.md](SPEC.md) v0.1. Consensus,
+bridges, storage and key management are out of scope for Phase 0 and are listed at the
+end only as pointers.
+
+Numbers come from the synthetic experiments in [RESULTS.md](RESULTS.md) (capital 10,000 COM
+unless stated, mean of 3 seeds; "gain" means income above what the same accounts earn
+behaving honestly). An attack **succeeds** if its gain exceeds its costs.
+
+## Assets and assumptions
+
+- **Asset:** the weekly Creator Pool, which should follow what distinct real readers like.
+- **Assumption A1 (personhood):** a Tier 1+ account costs an attacker something per year
+  (three vouchers who lose reputation, or a bonded deposit at Tier 3). Phase 0 cannot
+  measure this cost; it reports the break-even cost instead.
+- **Assumption A2 (juries):** flagged clusters can be escalated to a jury that holds and
+  can cancel rewards. Not simulated; where a defense depends on it, the table says so.
+- **Assumption A3:** likes are free and earn the liker nothing. This is the core design
+  choice and the root of the remaining attacks: any like weight an attacker can redirect
+  to themselves is pure gain, because the honest alternative pays the liker nothing.
+
+## Attacks on the reward layer
+
+| # | Attack | Main defenses (SPEC §) | Measured (v0.1) | Status |
+| --- | --- | --- | --- | --- |
+| 1 | **Self-voting** (whale likes own posts/comments) | Self-likes weigh 0 (§3) | +1% (free-rider effect of not liking others); Hive +28% at 10k, +274% at 200k | **Closed** |
+| 2 | **Stake-weighted capture** (whales decide payouts) | σ(S) capped at 4× a stakeless human (§2) | Hive replay: top 1% of authors 19.1% (Hive 34.5%), largest author 0.29% (Hive 3.1%); stake cap 2× vs 8× changes the top 1% by 0.1 point | **Closed** |
+| 3 | **Voting ring of real creators** (5 members who also get organic likes, like all of each other's posts) | Ceiling normalization (§4), pair decay, reciprocity discount (§5a) | +6% / +9% (Hive +15% / +92%, whitepaper +49% / +198%) | **Reduced, not closed.** Organic likes keep the ring's insularity under 0.7, so the cluster rule (§5b) does not fire; pair decay is the binding defense (δ = 0.6 → +2.5%) |
+| 3b | **Content-free farming ring** (members post junk only the ring likes) | Cluster insularity + coverage (§5b), floor 0.2 | Flagged every epoch (insularity 0.97, coverage 1.0); ring detection removes 88% of the gain: +0.5 COM/week for the whole ring vs +4.3 without detection | **Closed in practice** (residual ≈ 0.1 COM per member per week); juries (A2) can cancel the rest |
+| 4 | **Camouflaged ring** (likes 40% of member posts, adds outside likes) | Pair decay, reciprocity (§5a) | +10% / +15% (Hive +10% / +60%) | **Open (small).** A stronger reciprocity discount (0.75) cuts it to +7% but raises the honest niche community's loss from 11% to 17% |
+| 5 | **Sybil farm** (20 Tier 1 accounts like one main account) | T = 0.5 at Tier 1, ceiling normalization, pair decay, cluster rule | +8% / +16% before sybil costs; break-even ≈ 3–7 COM per sybil per year | **Closed if** a Tier 1 account costs more than ~7 COM/year (≈1% of an average user's yearly pool income). Whitepaper break-even: 89–395 COM |
+| 6 | **Camouflaged sybil farm** (sybils also like popular posts) | Same as 5 | +8% / +15% before costs; break-even ≈ 3–6 COM | Same as 5 |
+| 7 | **Stake splitting** (one holder spreads stake over k accounts) | Personhood: each account needs Tier ≥ 1 | Covered by 5 (sybil stake = capital / 20) | Same as 5 |
+| 8 | **Discovery spraying** (bot likes every new post first) | v0.1 removes monetary discovery (§7) | −28% (no discovery income). With 5% discovery: +1,355% (proportional), +1,488% (excess), +4,597% (whitepaper) | **Closed by removal.** Any "liked first" reward pays bots |
+| 9 | **Like buying from real humans** (50 likes/week from random honest sellers) | Pair decay and per-author cap force many distinct sellers | +302%; income per bought like 0.94 COM (Hive: 0.29) | **Open, largest remaining risk.** Sellers lose nothing by selling (A3) |
+| 10 | **Reputation pumping** (sybils confirm a main account to raise R) | Confirmers need degree ≥ 5 and distance ≥ 3; each confirmer becomes adjacent after one like; R capped at 1.5 and drifts back | Not separately measured; R only scales the voter's own budget | Low impact |
+| 11 | **Long-con history** (build a quiet 30+ day history, then attack) | 30-day windows forget | Not measured | **Open.** Windows are a parameter; juries are the backstop |
+| 12 | **Hub abuse** (curation trails / mass likers make everyone "near") | Hub rule (§6) | Affects only discovery and reputation | Closed for v0.1 (no discovery payouts) |
+
+## Attacks on the defenses themselves
+
+| # | Attack | Defense | Status |
+| --- | --- | --- | --- |
+| 13 | **False positives**: honest tight communities penalized as rings | Coverage condition, floor 0.2, appeal to jury | Synthetic: no honest cluster was ever flagged; the reciprocity discount alone costs honest accounts 0.7% of income on average and the honest niche community 9–11% (gate: < 5% and < 20%). **Real Hive data:** a 259-account skateboarding community that auto-likes nearly every member post loses 78% of its income; a cluster of 126–212 accounts is flagged in all 52 weeks. **Accepted by design**: a declared-trail exemption was rejected because undeclared scripts behave identically |
+| 14 | **Griefing by flags** (mass-flag a creator to freeze rewards) | Flag bond, lost if rejected; rewards are held, not removed | Design only; not simulated |
+| 15 | **Jury capture** (coordinated jurors rule for friends) | Random Tier 3 draw excluding 2-hop neighbors, appeal panel, outlier tracking | Design only. Ring detection (§5) can also be run on juror votes |
+| 16 | **Vouch rings** (Tier 2 accounts vouch for each other's sybils) | Vouchers lose reputation when a vouchee is proven sybil; cap on weight per vouch cluster | Design only. The break-even cost in #5 says how expensive a vouch must be |
+| 17 | **Parameter capture** (governance raises `stake_cap` or `delta`) | Both chambers must approve reward-parameter changes | Sweep: `delta` = 1.0 (no pair decay) raises the camouflaged sybil farm to +130% and the ring to +60%; `delta` = 0.6 lowers them to +2%. δ is the parameter to guard |
+
+## What would change the verdict
+
+- If personhood can be bought for less than ~7 COM per account per year, sybil farms (#5,
+  #6) become profitable. Phase 1 must price Tier 1 above that, or lower Tier 1's
+  multiplier.
+- Like buying (#9) has no in-protocol fix in v0.1. Candidate fixes for v0.2, each needing
+  simulation before adoption:
+  1. a small seller-side stake per like, slashed when a jury upholds a "paid engagement"
+     flag (makes selling cost something);
+  2. weight likes from accounts with no history in the author's neighborhood lower,
+     ramping up with repeat engagement (hurts honest reach, so needs a measured
+     trade-off);
+  3. publish per-author "unrelated first-like" statistics so filter lists and juries can
+     spot bought spikes.
+- Discovery rewards are dropped for good: bots will always beat human curators on speed.
+
+## Out of scope for Phase 0 (pointers)
+
+- Consensus and validator collusion: CometBFT assumptions, per-operator caps (whitepaper,
+  Governance).
+- Key theft and recovery abuse: passkeys, session keys, 72-hour guardian delay (whitepaper,
+  Identity).
+- Storage takedown abuse and censorship by storage nodes (whitepaper, Content storage).
+- Bridge and IBC risk (Phase 4).

@@ -1,0 +1,15 @@
+{
+ "authors_voted": 13922,
+ "authors_paid": 9880,
+ "total_post_value_hbd": 1549813.1160000002,
+ "top1_post_value_share": 0.5556917175363218,
+ "top10_post_value_share": 0.9166888756592396,
+ "gini_post_value": 0.9411758231694224,
+ "top1_author_value_share": 0.34903871070477877,
+ "top1_curation_share": 0.8136480991293717,
+ "curators": 14237,
+ "rshares_vs_payout_corr_post": 0.9526001600771791,
+ "rshares_vs_payout_corr_author": 0.9999061240579347,
+ "top1_share_by_rshares": 0.5607505640656261,
+ "top1_share_by_payout_same_posts": 0.5573644699203516
+}

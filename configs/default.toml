@@ -1,0 +1,64 @@
+# Commons Phase 0 simulator configuration. All results are reproducible from this file.
+
+[engine]            # SPEC.md v0.1 parameters (see SPEC §11)
+epoch_days = 7.0
+tier_mult = [0.0, 0.5, 1.0, 1.0]
+stake_unit = 1000.0
+stake_cap = 4.0
+wp_stake_cap = 316.0
+delta = 0.8
+decay_window_days = 30.0
+age_half_life = 30.0
+full_likes_per_epoch = 20.0
+per_author_cap = 0.25
+pair_discount = 0.5
+enable_clusters = true
+ring_window_days = 30.0
+ring_min_edge_likes = 2
+ring_min_size = 3
+ring_insularity = 0.7
+ring_coverage = 0.5
+ring_floor = 0.2
+discovery_share = 0.0        # v0.1 removes monetary discovery rewards (SPEC §7)
+discovery_max_likers = 20
+discovery_min_confirmers = 3
+discovery_min_degree = 5
+discovery_max_age_days = 30.0
+discovery_scoring = "excess"
+discovery_hub_degree = 1000
+rep_gain = 0.002
+rep_drift_per_month = 0.10
+rep_max = 1.5
+rep_min = 0.5
+seed = 0
+
+[world]             # synthetic population (src/commons_sim/synthetic.py)
+n_honest = 2000
+topics = 8
+stake_median = 1500.0
+stake_sigma = 2.0
+tier_probs = [0.15, 0.25, 0.45, 0.15]
+poster_frac = 0.6
+post_rate_mean = 1.5
+like_rate_median = 12.0
+like_rate_sigma = 0.8
+follows_mean = 30.0
+niche_size = 15
+n_probes = 10
+n_ring = 5
+n_sybils = 20
+adv_post_rate = 3.0
+self_post_rate = 35.0
+camo_likes = 10
+spam_quality = 0.02
+buy_likes_per_epoch = 50
+
+[experiments]
+seeds = [0, 1, 2]
+epochs = 12
+warmup_epochs = 4          # history/graph build-up; not measured
+pool_per_account = 10.0    # COM per account per epoch (pool scales with population)
+capitals = [10000.0, 200000.0]
+strategies = ["self", "ring", "ring_camo", "sybil", "sybil_camo", "spray", "buyer"]
+rules = ["hive", "whitepaper", "v0.1-propdisc", "v0.1-excessdisc", "v0.1"]
+sybil_cost_per_year = 100.0   # COM per Tier 1 account per year (input, see SPEC §9)

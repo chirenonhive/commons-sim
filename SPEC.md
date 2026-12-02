@@ -1,0 +1,293 @@
+# Commons reward mechanism — specification v0.1
+
+Status: Phase 0 draft, Dec 2026. Scope: the Creator Pool (like weights, pair decay,
+budget normalization, ring detection, discovery rewards, post-age decay, reputation).
+Tips, subscriptions, juries, governance and storage are out of scope here except where
+they feed the pool math.
+
+This spec is implemented by `src/commons_sim/engine.py`. Every rule below has a parameter
+name in `code font`; defaults live in `configs/default.toml`. Where v0.1 deliberately
+departs from the whitepaper (`Commons A Social Blockchain Built on Hive's Lessons.md`),
+the change is marked **[changed]** with the reason. The simulator can run both rule sets
+(`variant = "whitepaper"` and `variant = "v0.1"`) so every change is measured, not asserted.
+
+## 1. Notation
+
+| Symbol | Meaning |
+| --- | --- |
+| e | Epoch index. One epoch = 7 days (`epoch_days`). The pool is split once per epoch. |
+| v, a, p | Voter (liker) account, author account, post. `author(p)` is the post's author. |
+| T_v | Personhood multiplier from tier: Tier 0 → 0, Tier 1 → 0.5, Tier 2 → 1, Tier 3 → 1 (`tier_mult`). |
+| R_v | Reputation, in [0.5, 1.5], starts at 1.0. |
+| S_v | COM staked by v (own stake only; delegated stake carries no like weight). |
+| P_e | Creator Pool for epoch e, in COM. |
+| G_e | Interaction graph used in epoch e (§6). |
+
+A **like** is a tuple (v, p, t). Only the first like by v on p counts; re-likes and
+un-like/re-like cycles are ignored.
+
+## 2. Voter budget
+
+Each voter has a weekly budget
+
+```
+B_v = T_v · R_v · σ(S_v)
+σ(S) = min(1 + sqrt(S / stake_unit), stake_cap)          [changed]
+```
+
+Defaults: `stake_unit` = 1,000 COM, `stake_cap` = 4.
+
+**[changed]** The whitepaper used `min(sqrt(S), C)`. That gives a verified human with zero
+stake a weight of exactly zero, which contradicts principle 1 ("one human, bounded
+weight") and makes stake a precondition for having any voice. v0.1 gives every verified
+human a floor of 1 and lets stake raise it at most to `stake_cap` (4×). The richest human
+therefore counts at most 4× the poorest one.
+
+Note on stake splitting: because σ is concave, splitting stake S across k accounts gives
+roughly `k · (1 + sqrt(S/k))`, more than one account's `1 + sqrt(S)`. This is inherent to
+any concave weight. It is only safe if creating a counted account (Tier ≥ 1) costs more
+than the extra weight earns. §9 and the simulator report that break-even cost.
+
+## 3. Per-like raw weight
+
+For each like (v, p, t) in epoch e by a voter with T_v > 0:
+
+```
+raw(v, p) = δ^n(v,a) · 0.5^(age(p, t) / age_half_life)
+```
+
+- `a = author(p)`. Self-likes (v = a) and likes by co-authors of p have raw = 0.
+- `n(v, a)` = number of likes by v on posts of a in the `decay_window_days` (30) before the
+  current epoch starts, plus v's earlier likes on a in the current epoch. δ = `delta` (0.8).
+- `age(p, t)` = days between post creation and the like. `age_half_life` = 30 days.
+  Every post stays eligible forever; old posts simply earn less per like.
+
+## 4. Budget normalization **[changed]**
+
+Each like spends a slice of the voter's budget:
+
+```
+u(v, p) = raw(v, p) / K
+U_v     = Σ_p u(v, p)              over v's likes in epoch e
+w(v, p) = B_v · u(v, p) / max(1, U_v)
+```
+
+`K` = `full_likes_per_epoch` (20). A voter who gives K or more full-weight likes spends
+their whole budget, split across them. A voter who gives fewer likes spends less; the
+unspent part is **not** redistributed.
+
+**Why:** the whitepaper normalized each voter's weights to their full budget
+(`w = B_v · u / U_v`). Under that rule pair decay does nothing for a single-purpose
+voter: an account that only ever likes one author sends 100% of its budget to that
+author no matter how small δ^n gets, because normalization scales it back up. Alts,
+paid likers and sybils are exactly single-purpose voters. With the ceiling rule, a voter
+can push at most `Σ δ^n / K = 1 / ((1-δ)·K)` = 25% of one budget to one author per
+30-day window.
+
+**Per-author cap.** After normalization, the total weight a voter gives one author in an
+epoch is capped at `per_author_cap · B_v` (0.25). Excess is dropped. With the defaults this
+cap rarely binds; it is a backstop if δ or K is changed by governance.
+
+## 5. Ring detection
+
+Ring detection runs every epoch on the like counts of the trailing
+`ring_window_days` (30) including the current epoch, using only likes from T > 0 voters,
+excluding self-likes. It produces a multiplier m(v, p) in [`ring_floor`, 1] that scales w.
+It reduces weight and never zeroes it (`ring_floor` = 0.2), and every reduction is
+explainable from public data so it can be appealed to a jury.
+
+**5a. Pair reciprocity.** With c(v→a) = likes from v to a in the window:
+
+```
+recip(v, a) = min(c(v→a), c(a→v)) / c(v→a)
+m_pair      = 1 − pair_discount · recip(v, a)          pair_discount = 0.5
+```
+
+Like-for-like trading is discounted by up to half. Friends who like each other still
+count; they count half as much on the reciprocated part.
+
+**5b. Cluster insularity and coverage.** Build an undirected graph whose edges are pairs
+with at least `ring_min_edge_likes` (2) likes in either direction, weighted by like count.
+Partition it with Louvain (fixed seed for determinism). For every community c with at
+least `ring_min_size` (3) members:
+
+```
+I_c   = likes received by members of c from members of c
+        / likes received by members of c from all T>0 voters
+cov_c = distinct (member, member-post) likes inside c
+        / Σ_{a in c} posts(a) · (|c| − 1)
+```
+
+`I_c` is incoming insularity: how much of the cluster's income comes from itself.
+`cov_c` is coverage: how close members are to liking every post of every other member.
+A farming ring is high on both. A real niche community can be insular (few outsiders read
+it) but its members do not like every post of every other member.
+**[changed]** The whitepaper said "clusters of accounts that mostly like each other",
+which is insularity alone and would flag every small honest community.
+
+If `I_c > ring_insularity` (0.7) **and** `cov_c > ring_coverage` (0.5):
+
+```
+m_cluster = max(ring_floor, 1 − (I_c − ring_insularity) / (1 − ring_insularity))
+```
+
+applied to likes where both voter and author are in c. Otherwise m_cluster = 1.
+
+Final like weight: `w'(v, p) = w(v, p) · m_pair · m_cluster`.
+
+## 6. Interaction graph and distance
+
+G_e is the undirected graph of pairs (x, y) with at least one like between them
+(either direction, T > 0 voters only) in the `ring_window_days` **before** epoch e starts.
+The current epoch is excluded so a like cannot make its own author "near".
+`dist(x, y) ≥ 3` means x and y are not adjacent and share no neighbor in G_e.
+
+**[changed]** An account with fewer than `discovery_min_degree` (5) distinct partners in
+G_e has unknown distance, which is treated as **near**, not far. The whitepaper's
+"at least 3 hops away" made a brand-new sock puppet with no edges the most "unrelated"
+account possible, so sybils were ideal confirmers.
+
+**Hubs.** An account with more than `discovery_hub_degree` (1,000) partners in G_e is
+treated as near everyone, whether it is the liker or the author. With that many partners
+"unrelated" means nothing, and an already-popular author does not need discovering. (This
+also bounds the cost of the distance check at Hive scale.)
+
+(The production design also adds follow edges to G. The Hive replay uses like edges only,
+because downloading Hive's 100M-row follow table was out of scope for Phase 0.)
+
+## 7. Pool split and discovery rewards
+
+```
+author share:      (1 − discovery_share) · P_e · W_p / Σ_q W_q,     W_p = Σ_v w'(v, p)
+```
+
+**[changed after simulation] v0.1 sets `discovery_share` = 0: there is no monetary discovery
+reward.** The whitepaper's 5% discovery reward for early likers was tried under three
+payout rules, and a bot that likes every new post within seconds beat honest behavior
+under all three (RESULTS.md). Being first is cheap to automate and honest readers cannot
+compete on speed. Any rule that pays "liked before others" therefore pays bots. Distant
+confirmations are still computed (below) and feed reputation (§8), which is bounded to
+[0.5, 1.5] and only scales the voter's own budget. **Decision (post Phase 0): discovery
+rewards are dropped for good**; bots will always beat human curators on speed.
+
+The rules below are kept in the engine so the result can be reproduced and future
+proposals compared against them.
+
+**Distant confirmers.** A like (v, p) in epoch e is a distant confirmation if T_v > 0,
+v ≠ author(p), v has degree ≥ `discovery_min_degree` in G_e, neither v nor the author is a
+hub, and dist(v, author(p)) ≥ 3. Discovery covers **posts created during epoch e** (new
+posts). A new post qualifies if it has at least `discovery_min_confirmers` (3) distant
+confirmations in e. Its score is `s_p = Σ w'` over those confirmations; posts that do not
+qualify have `s_p = 0`.
+
+**Discoverers.** The first `discovery_max_likers` (20) likers of p (T > 0, not the author)
+who liked before the first distant confirmation (all likers, if p did not qualify).
+
+**Payout rules tested (all rejected).** With `discovery_share` = 0.05:
+
+1. *Whitepaper (equal split):* each qualifying post's reward is split equally between its
+   discoverers.
+2. *Proportional (`discovery_scoring = "proportional"`):* discoverer i earns in proportion
+   to `Σ_p w'(i, p) · s_p`.
+3. *Excess (`discovery_scoring = "excess"`):* discoverer i earns in proportion to
+   `max(0, Σ_p w'(i, p) · (s_p − s̄))`, where s̄ is the mean of s_p over all posts created
+   in the epoch. A uniform sprayer scores exactly zero on paper.
+
+Rule 1 rewards volume. Rule 2 still pays the bot, because it is always early and spends
+its whole budget on early likes while honest readers rarely do. Rule 3 fails because, once
+the like graph fills in, very few posts qualify per epoch; the bot is first on all of them
+and its tiny positive score (from uneven like weights, mainly pair decay) is then
+normalized against a handful of honest scores and takes most of the pool. Measured
+multipliers are in RESULTS.md.
+
+## 8. Reputation
+
+At the end of each epoch:
+
+```
+R ← 1 + (R − 1) · (1 − rep_drift_per_month)^(epoch_days / 30)        drift toward 1.0
+R ← min(rep_max, R + rep_gain · (distinct distant confirmers of v's posts in e))
+```
+
+`rep_drift_per_month` = 0.10, `rep_gain` = 0.002, `rep_max` = 1.5, `rep_min` = 0.5. R falls only
+through upheld jury rulings (not simulated in Phase 0). Clients show bands (New / Regular /
+Trusted), not the number.
+
+## 9. Sybil economics (what the simulator must report)
+
+Personhood cannot be proven by simulation. The simulator therefore treats the cost of one
+Tier 1 account per year (`sybil_cost_per_year`) as an input and reports, for each attack:
+
+- income per epoch of the attacker versus an honest account with the same capital;
+- the break-even sybil cost: the yearly cost per sybil below which the attack beats
+  honest behavior.
+
+A design passes if every attack earns less than honest behavior at a sybil cost that the
+personhood tiers can plausibly enforce (Tier 1 needs three Tier 2+ vouchers who lose
+reputation if caught).
+
+## 10. Phase 0 exit gate (as interpreted here)
+
+1. **Concentration.** Replaying 12 months of real Hive likes under v0.1, the top 1% of
+   authors (by income, among authors who received at least one vote in the window) receive
+   under 15% of the author pool. The same statistic is computed for Hive's actual payouts
+   over the same window.
+2. **Farming.** In the synthetic world, every adversary type earns less than an honest
+   account with the same capital, at the default sybil cost. Reported two ways: the
+   literal comparison (attacker accounts vs honest reference accounts) and the stricter
+   one used in RESULTS.md (the same accounts attacking vs behaving honestly).
+3. **False positives.** Honest accounts lose under 5% of their income to ring detection;
+   the honest niche community loses under 20%.
+4. **Reproducible.** One command per result; same config and seed give the same output.
+
+## 11. Parameters
+
+| Name | Default | Governs |
+| --- | --- | --- |
+| `epoch_days` | 7 | Pool period |
+| `tier_mult` | [0, 0.5, 1, 1] | T_v per tier |
+| `stake_unit` | 1000 | σ scale (COM) |
+| `stake_cap` | 4 | Max stake multiplier |
+| `delta` | 0.8 | Pair decay |
+| `decay_window_days` | 30 | Window for n(v, a) |
+| `age_half_life` | 30 | Post-age decay (days) |
+| `full_likes_per_epoch` | 20 | K, likes to spend a full budget |
+| `per_author_cap` | 0.25 | Max share of budget to one author per epoch |
+| `pair_discount` | 0.5 | Reciprocity discount |
+| `ring_window_days` | 30 | Ring graph window |
+| `ring_min_edge_likes` | 2 | Edge threshold for clustering |
+| `ring_min_size` | 3 | Smallest cluster considered |
+| `ring_insularity` | 0.7 | I_c threshold |
+| `ring_coverage` | 0.5 | cov_c threshold |
+| `ring_floor` | 0.2 | Minimum multiplier |
+| `discovery_share` | 0 | Share of pool for discovery (whitepaper: 0.05; removed in v0.1, §7) |
+| `discovery_max_likers` | 20 | Eligible early likers per post |
+| `discovery_min_confirmers` | 3 | Distant likes to qualify |
+| `discovery_min_degree` | 5 | Degree for a known distance |
+| `discovery_hub_degree` | 1000 | Degree above which an account is near everyone |
+| `discovery_scoring` | excess | Discovery payout rule if `discovery_share` > 0 (§7) |
+| `discovery_max_age_days` | 30 | Post age limit (whitepaper and proportional rules only) |
+| `rep_gain` | 0.002 | Reputation per distant confirmer |
+| `rep_drift_per_month` | 0.10 | Drift toward 1.0 |
+
+## 12. Known gaps in v0.1
+
+Measured values are in RESULTS.md and THREAT_MODEL.md.
+
+- **Like buying from real people is not prevented.** A bought like is worth about as
+  much as an honest one, and a like costs its giver nothing, so a seller has no reason to
+  refuse. Pair decay and the per-author cap only force the buyer to use many sellers.
+  This is the largest open problem and blocks Phase 1.
+- **Rings of real creators keep a small gain** (+6–15% over honest behavior). Their
+  organic audience keeps them below the insularity threshold, so only pair decay and the
+  reciprocity discount apply.
+- **Community curation trails look like rings.** On real Hive data the cluster rule cuts
+  a genuine community whose members like nearly every member post by 78%. Decision: this
+  is intended. Declared trails get no exemption, because an undeclared script behaves
+  identically and could not be told apart.
+- **No hard cap on author income** (decision). The top-1% target must be reached with
+  soft per-like mechanisms; pair decay δ is the main lever.
+- **Memory is 30 days.** An attacker who builds a long, quiet history first gets around
+  the window. Juries are the backstop.
+- **No discovery reward** (§7, final).
+- **Hubs** put many pairs within 2 hops; the hub rule (§6) treats them as near everyone.
