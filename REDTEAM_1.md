@@ -40,12 +40,68 @@ rule names, all off by default: `v0.2-envelope`, `v0.1-covliked`, `v0.1-twoway`,
 | L4 | Low | Ring detection must be specified bit-for-bit | igraph = networkx on the synthetic graph; real graph untested |
 | I1 | Info | Tried and found nothing new | stake splitting, directed (triangle) rings under v0.1, burst + ballots, post-age abuse |
 
+## After the decisions: v0.3
+
+Yan's decisions (Dec 2026) are bundled as rule `v0.3` (v0.2 + `[engine] v03` in
+`configs/default.toml`; SPEC.md §13, PRIVATE_ALLOCATION.md amendments). Measured with
+`--stage v03` (`results/synthetic/*_v03.csv`, both capitals, seeds 0–2) and three real-data replays
+(`v0.3_heuristic`, `rt_v03_fans`, `rt_v03_pen_top1`).
+
+| # | Decision | Status under v0.3 | Measured |
+| --- | --- | --- | --- |
+| C1 | Envelope | **Closed** | Sybil ballots +8.7% (v0.1 +7.8%, v0.2 +240%); ring ballots +10.8%; bought allocations +303.8% = a bought like |
+| C2 | Persons earn | **Priced, not closed** | Tier 0 pen-names: decoding a coin flip (49–52%), gain +2.2%. Pen-names that are paid-for persons: decoding 97–99%, gain +59.5%, break-even 24 COM per pen-name per year |
+| H1 | Persons earn; gate per person | **Closed** on real data | Top-1% split into 5 pen-names: owners −2.5% (v0.1: +95.1%) |
+| H2 | Envelope | **Reduced, still open** | Real data, everyone edits: top-1% 22.3% (v0.2 33.4%, v0.1 19.1%) |
+| H3 | Persons earn | **Closed for free alts; priced for paid ones** | Tier 0 alts +2.0% (was +130%); alts that are persons +132.8%, break-even 23 COM per alt per year |
+| H4 | Hold and settle later | **Closed by design** (analytical) | A stall now only delays pay; it can't make an epoch public |
+| M1 | Split ring membership (my call) | **Closed** | Niche −41.3% → +25.8% at 10k (−10.3% → +57.1% at 200k); sybil farms still flagged (break-even 3.9 COM vs 3.4) |
+| M2 | Keep the 30-day window (my call) | **Open**, δ is the lever | See below |
+| L2 | First like only, permanently (SPEC §13.5) | Specified; engine unchanged so Phase 0 reproduces | strict xfail stays |
+
+Everything else is unchanged under v0.3 (ring, camouflaged ring, content-free and flooding
+rings, burst rings, sybil farms, like-buying from humans, spray: same gain as v0.2 to ±0.2 points).
+
+**Side effects.** Removing Tier 0 authors from the pool raises every per-like value about 16%:
+honest median +16.6% against v0.1, but also bought like 0.94 → 1.09 COM, sybil break-even
+3.4 → 3.9 COM. 15% of honest synthetic accounts (the Tier 0 authors) lose their pool income;
+top-1% 8.0% → 9.1%. On real data the persons rule can't bite, because the replay's heuristic gives
+every author Tier ≥ 1 (`hive_replay.py` `assign_tiers`); v0.3 against v0.2 moves no author by
+more than 25% (median −1.1%), top-1% 18.9%.
+
+**Decision 5 (M1), how I chose.** Two-way membership (`v0.1-twoway`) stops griefing but lets
+star-shaped sybil farms go unflagged. Split membership (`ring_member_mode = "split"`) tests the
+core (members who receive likes from inside) on its own, and still gives pure likers the
+multiplier of the full community tested with them counted. Synthetic (`attacks_redteam3.csv`,
+capital 10k): griefed niche −41.3% under v0.1, +127.7% under two-way, +25.8% under split; sybil
+farms flagged every epoch under split as in v0.1 (never under two-way); honest cost none for both.
+
+**Decision 6 (M2), how I chose.** Exponentially weighted pair-decay counts (half-life 20.8 or 30
+days) cut the 5-week burst by 34–42%, and the attacker's best adaptation (8-week period) by ~24%,
+but raise nearly every steady attack (sybil farms +9 to +58%, flooding rings +12 to +74%, rings of
+real creators +5 to +36%; only the camouflaged ring at the 30-day half-life drops, −1%); on real
+data top-1% goes 19.1% → 19.5%.
+They don't dominate the window, so the window stays. The lever that cuts bursts *and* steady
+attacks is δ (`attacks_redteam3_delta.csv`, gain in COM/week, capital 10k):
+
+| Attack | δ = 0.8 | δ = 0.7 | δ = 0.6 |
+| --- | --- | --- | --- |
+| Ring of real creators | 4.39 | 2.56 | 2.13 |
+| Burst ring, every 5 weeks | 13.61 | 10.18 | 8.25 |
+| Burst ring, every 8 weeks | 10.64 | 8.04 | 6.60 |
+| Flooding content-free ring | 2.68 | 1.01 | 0.70 |
+| Camouflaged sybil farm | 1.24 | 0.50 | 0.37 |
+
+δ = 0.6 costs loyal fans (RESULTS.md); v0.3 keeps 0.8 until that's decided.
+
 ## Reproduce everything
 
 ```bash
-uv run pytest -q                                                    # 90 passed + 1 strict xfail (L2)
+uv run pytest -q                                                    # 100 passed + 1 strict xfail (L2)
 uv run python -m commons_sim.experiments --stage redteam --workers 6   # ~50 min: attacks, honest cost, receipts, sweeps
 uv run python -m commons_sim.experiments --stage redteam2 --workers 9  # ~15 min: two-way fix, rings of 2-3
+uv run python -m commons_sim.experiments --stage redteam3 --workers 8  # ~40 min: decisions 5-6 (split, exp decay, delta)
+uv run python -m commons_sim.experiments --stage v03 --workers 6       # ~50 min: v0.3 against every attack
 uv run python -m commons_sim.redteam_tables                         # every synthetic table below
 uv run python -m commons_sim.redteam_checks rep                     # L1
 uv run python -m commons_sim.redteam_checks subsetsum               # C2 (groups of sellers)
@@ -58,6 +114,11 @@ uv run python -m commons_sim.hive_replay run --rule v0.2 --personhood heuristic 
 uv run python -m commons_sim.hive_replay splitsum rt_pen_top1       # likewise rt_pen_top1_k2, rt_self_alt3
 uv run python -m commons_sim.hive_replay summary ballot_k50 rt_v02_fans rt_v02_fans_envelope
 uv run python -m commons_sim.hive_replay griefable                  # M1 on the real graph
+uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set 'decay_mode="exp"' --tag rt_v01_decayexp
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --tag v0.3_heuristic
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ballot_fans=true --tag rt_v03_fans
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --split top1:5 --tag rt_v03_pen_top1
+uv run python -m commons_sim.hive_replay splitsum rt_v03_pen_top1 --base v0.3_heuristic
 ```
 
 Results: `results/synthetic/{attacks,honest,receipt,sweep}_redteam.csv`, `*_redteam2.csv`,
@@ -514,6 +575,10 @@ seed also means an attacker can compute the exact partition offline, but that is
 
 ## Decisions needed
 
+Decided by Yan in Dec 2026; outcomes and measurements are under "After the decisions: v0.3" at the top.
+Items 1–4 were his calls (all four adopted as proposed), 5–6 were delegated (split membership;
+keep the window, δ pending).
+
 1. **Envelope rule (C1, H2):** private ballots may lower an author's weight but never raise it
    above the v0.1 default. Measured: closes C1 at zero honest cost; cuts the fan effect on real
    data from 33.4% to 22.5% top-1%. Cost: defection can only drop weight, not redirect it.
@@ -544,6 +609,9 @@ seed also means an attacker can compute the exact partition offline, but that is
   vouched one in every break-even.
 - **Griefers landing in the target cluster on the real graph.** `griefable` assumes it and uses
   closed-form thresholds; an injected real-data replay would confirm it.
-- **Fixes for M2, M3 and L3.** The coverage-over-liked-posts fix failed (M3); the others are not
-  measured.
+- **Fixes for M3 and L3.** The coverage-over-liked-posts fix failed (M3); L3 is not measured.
+  M2's exponential-decay fix was measured and rejected (see v0.3 section).
+- **The honest cost of "persons earn" on real data.** The replay's personhood heuristic makes
+  every author Tier ≥ 1, so the rule can't bite there; only the synthetic 15% is measured.
+- **Committee hold-and-settle (H4 fix).** Design-level only; the hold limit isn't chosen.
 - **Louvain disagreement on the real graph (L4).**

@@ -48,6 +48,24 @@ behaving honestly). An attack **succeeds** if its gain exceeds its costs.
 | 16 | **Vouch rings** (Tier 2 accounts vouch for each other's sybils) | Vouchers lose reputation when a vouchee is proven sybil; cap on weight per vouch cluster | Design only. The break-even cost in #5 says how expensive a vouch must be |
 | 17 | **Parameter capture** (governance raises `stake_cap` or `delta`) | Both chambers must approve reward-parameter changes | Sweep: `delta` = 1.0 (no pair decay) raises the camouflaged sybil farm to +130% and the ring to +60%; `delta` = 0.6 lowers them to +2%. δ is the parameter to guard |
 
+## Red team 1 and v0.3
+
+[REDTEAM_1.md](REDTEAM_1.md) attacked v0.1 and the v0.2 private ballots; the adopted fixes are
+rule `v0.3` (SPEC.md §13). Status changes against the tables above, synthetic capital 10,000:
+
+| # | Attack | v0.3 status |
+| --- | --- | --- |
+| 1 | Self-voting through Tier 0 alt accounts (+130% under v0.1/v0.2) | **Closed** (+2.0%): only persons earn, self-likes are keyed to the person. Alts that are paid-for persons: +133%, break-even 23 COM per alt per year, so this is #5 with a price |
+| 5–7 | Sybil farms | Unchanged gain; break-even rises 3.4 → 3.9 COM per sybil per year because Tier 0 authors no longer share the pool |
+| 9 | Like-buying, verified through Tier 0 pen-names | **Closed** for unbound pen-names (receipt decoding a coin flip). Pen-names that are paid-for persons give 97–99% decoding: receipt-freeness holds only while Tier 1 costs more than ~24 COM a year |
+| 9 | Private-ballot abuse (cap every liked author, buy allocations) | **Closed** by the envelope: sybil ballots +8.7% (v0.2 draft: +240%) |
+| 11 | Long-con / timed bursts against the 30-day window | **Open.** Bursts every 5 weeks triple a ring's gain (+19% vs +6%). Exponential decay was tried and rejected; δ = 0.6 cuts bursts 39% and steady attacks 51–74% |
+| 13 | False positives: outsiders' likes push an honest community over the thresholds (griefing) | **Closed** by split membership: niche −41% → +26%, sybil farms still flagged, no honest cost |
+| — | Committee stall forcing a public v0.1 tally | **Closed by design**: pay is held and settled later, never tallied from public ballots |
+
+New assumption **A4 (persons):** v0.3's defenses against pen-names, alts and receipts all reduce
+to the price of Tier 1. The bar is now ~24 COM per account per year (it was ~7 for sybil farms).
+
 ## What would change the verdict
 
 - If personhood can be bought for less than ~7 COM per account per year, sybil farms (#5,

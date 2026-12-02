@@ -182,6 +182,35 @@ Sybil break-even stays at 3–7 COM per account per year. Honest cost: 0.06% of 
 accounts lose more than 10%, none lose more than 25%, the niche community +0.5%, top-1%
 share 8.0% either way.
 
+**Correction (red team 1).** This table only covered attackers that don't use the ballot.
+Attackers that do use it broke the first draft of rule 3, and pen-names broke it from outside.
+Gain over the honest twin, capital 10,000, 3 seeds (`--stage v03`, `results/synthetic/attacks_v03.csv`):
+
+| Attack (REDTEAM_1) | v0.1 | v0.2 as first drafted | v0.3 |
+| --- | --- | --- | --- |
+| Sybil farm putting the cap on its main (C1) | +7.8% | +240.1% | +8.7% |
+| Ring putting the cap on each other (C1) | +9.9% | +131.5% | +10.8% |
+| Like-buyer who buys allocations, 100% delivery (C1) | +302.0% | +1,589.6% | +303.8% |
+| Like-buyer with 50 Tier 0 pen-names (C2, H1) | +56.9% | +776.3% | +2.2% |
+| ... same, buyer pays a personhood per pen-name | +59.9% | +793.5% | +59.5% |
+| 100 Tier 0 alts liked by the owner (H3) | +130.1% | +130.6% | +2.0% |
+| ... same, alts are paid-for persons | +132.3% | +132.8% | +132.8% |
+| Grief: niche community's income (M1) | −41.3% | −41.3% | +25.8% |
+
+Every attack in the table above is unchanged under v0.3. Honest cost of v0.3 against v0.1
+(synthetic): the 15% of honest accounts that are Tier 0 lose their pool income; everyone else
+gains (median +16.6%, niche +17.1%), and top-1% goes from 8.0% to 9.1%. Because the pool
+concentrates on fewer authors, every per-like value rises about 16%, the attackers' too: a
+bought like 0.94 → 1.09 COM, sybil break-even 3.4 → 3.9 COM a year. On real data the persons rule
+can't be measured, because the replay's personhood heuristic gives every author Tier ≥ 1; v0.3
+moves no author by more than 25% against v0.2 (median −1.1%), and top-1% is 18.9%.
+
+**Receipts under v0.3** (`receipt_v03.csv`, 50% compliance). With Tier 0 pen-names, decoding is a
+coin flip (49–52%), because unbound pen-names earn nothing. If the buyer pays a personhood for
+each pen-name, sole-liker decoding is back at 97–99%, and the buyer breaks even at 24 COM
+per pen-name per year. Receipt-freeness therefore holds only as far as personhood is priced
+above that.
+
 **Like-buying falls in step with defection.** Break-even price per paid action (COM), by
 the share of paid sellers who actually deliver in their private ballot:
 
@@ -203,8 +232,10 @@ its files are in `results/synthetic/k20/`.)
 
 How many paid sellers actually defect. That depends on behavior:
 
-- **For defection:** the seller is paid up front either way, and moving support to
-  creators they like costs one tap. A buyer can't punish defection because he can't see it.
+- **For defection:** the seller is paid up front either way, and dropping the buyer from
+  the ballot costs one tap (under the envelope it can't be moved elsewhere; the rest of the
+  ballot simply weighs more). A buyer can't punish defection because he can't see it,
+  unless he controls all of the author's supporters (REDTEAM_1 C2).
 - **Against:** lazy sellers keep the default ballot, which includes the buyer.
   - Mitigation: the client shows the weekly ballot as "your support this week" with
     one-tap removal, and doesn't advertise the link between public likes and money.
@@ -221,6 +252,9 @@ us" contest with real people and see how much buyers actually get.
 | Who tallies | Threshold committee, 6 of 9 | Collaborative proving at weekly scale, or accept the post-epoch fallback |
 | Default ballot | Automatic from likes | Client UI that makes changing support one tap |
 | Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
+| Envelope (rule 3) | b(v, a) ≤ d(v, a) | Circuit checks each entry against the voter's public default weights |
+| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~24 COM a year (pen-name receipts, paid alts) |
+| Committee stall | Hold the pool, settle later, roll over after a hard limit | The hold limit, and slashing that can tell fault from DoS |
 
 ## Reproduce
 
@@ -230,6 +264,12 @@ uv run python -m commons_sim.experiments --stage private        # attacks, hones
 uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=50 --tag ballot_k50
 uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic --set ballot_max_authors=20 --tag ballot_k20
 uv run python -m commons_sim.hive_replay summary v0.1_heuristic ballot_k50 ballot_k20
+# v0.3 (amendments after red team 1)
+uv run python -m commons_sim.experiments --stage v03
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --tag v0.3_heuristic
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ballot_fans=true --tag rt_v03_fans
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --split top1:5 --tag rt_v03_pen_top1
+uv run python -m commons_sim.hive_replay splitsum rt_v03_pen_top1 --base v0.3_heuristic
 ```
 
 Synthetic results: `results/synthetic/{attacks_private,honest_private,compliance}.csv`.
