@@ -292,3 +292,38 @@ Measured values are in RESULTS.md and THREAT_MODEL.md.
   the window. Juries are the backstop.
 - **No discovery reward** (§7, final).
 - **Hubs** put many pairs within 2 hops; the hub rule (§6) treats them as near everyone.
+
+## 13. v0.3 amendments (after red team 1)
+
+Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in the simulator
+(v0.2 plus `[engine] v03` in `configs/default.toml`). §1–§12 above stay as the v0.1 record.
+
+1. **Persons earn, not accounts** (`author_min_tier = 1`, `person_keyed`). Pool income goes only to
+   author accounts bound to a verified person (Tier ≥ 1). An account bound to a person counts as
+   that person: n(v, a), the per-author cap (§4) and the self-like rule (§3) use the *person* behind
+   a, not the account. Tier 0 accounts can post, like and receive tips, as the whitepaper's tier
+   table says, but earn nothing from the pool. Closes pen-name decay evasion (+95% for top
+   authors on real data), Tier 0 alts self-voting (+130%), and makes per-seller receipts cost a
+   personhood each. Honest cost (synthetic): the 15% of honest accounts that are Tier 0 lose their
+   pool income.
+2. **Gate 1 is measured per person**, not per account (pen-names moved the per-account top-1%
+   from 18.7% to 13.1% while owners' real share doubled).
+3. **Private ballots: envelope** (PRIVATE_ALLOCATION.md rule 3, `ballot_envelope`).
+4. **Ring detection membership** (`ring_member_mode = "split"`): a community's *core* is the
+   members who receive likes from inside it; the insularity/coverage test (§5b) is applied to the
+   core alone, and the core's internal likes get the core's multiplier. Members who only like
+   (receive nothing from inside) get the multiplier of the full community, tested with them
+   counted. Pure likers can therefore no longer push an honest community over the thresholds
+   (griefing: niche −41% → +26%), while star-shaped sybil farms stay caught. Measured honest
+   cost: none.
+5. **First like only, permanently.** "Only the first like by v on p counts" needs a permanent
+   (voter, post) set; the Phase 0 engine forgets after 37 days (REDTEAM_1 L2; the engine is kept
+   as is so Phase 0 numbers reproduce).
+6. **Pair-decay counting stays a hard 30-day window.** Exponentially weighted counts were measured
+   (`v0.1-decayexp`, half-life 20.8 or 30 days) and don't dominate: they cut the best burst attack
+   (REDTEAM_1 M2) by ~24% after the attacker stretches its period, but raise every steady attack
+   (sybils +9 to +58%, flooding rings +12 to +74%); real data top-1% 19.1% → 19.5%. The lever that
+   cuts bursts *and* steady attacks is δ itself: at δ = 0.6 the best burst falls 39% and steady
+   rings, flooding rings and sybil farms fall 51–74% (`attacks_redteam3_delta.csv`), with the
+   loyal-fan cost already noted in RESULTS.md. δ stays 0.8 in v0.3 pending that choice.
+7. **Fallback:** held pay, never public ballots (PRIVATE_ALLOCATION.md, tally committee).

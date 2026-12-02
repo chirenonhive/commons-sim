@@ -73,6 +73,7 @@ FIX_RULES = {
     "v0.2-minsup5": ("v0.2", {"min_author_supporters": 5}),  # authors need 5 distinct supporters per epoch
     "v0.1-ringsplit": ("v0.1", {"ring_member_mode": "split"}),  # core judged alone; pure likers still caught
     "v0.1-decayexp": ("v0.1", {"decay_mode": "exp"}),  # exponentially weighted pair-decay count
+    "v0.1-decayexp30": ("v0.1", {"decay_mode": "exp", "decay_half_life_days": 30.0, "decay_horizon_days": 90.0}),
 }
 
 
@@ -370,7 +371,7 @@ def run_redteam3(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None
     pair-decay counting (30-day window vs exponential), incl. a burst attacker that adapts its period."""
     out.mkdir(parents=True, exist_ok=True)
     ex = cfg["experiments"]
-    rules = ["v0.1", "v0.1-twoway", "v0.1-ringsplit", "v0.1-decayexp"]
+    rules = ["v0.1", "v0.1-twoway", "v0.1-ringsplit", "v0.1-decayexp", "v0.1-decayexp30"]
     t_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
     c0 = ex["capitals"][0]
     t0 = time.time()
@@ -381,10 +382,26 @@ def run_redteam3(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None
         jobs = [(t_cfg, s, c0, seed, {}) for s in ("grief", "sybil", "sybil_camo", "ring_spam", "ring_spam_flood",
                                                    "ring", "ring_camo", "ring_burst", "buyer")
                 for seed in ex["seeds"]]
-        jobs += [(t_cfg, "ring_burst", c0, seed, {"world.burst_period": k}) for k in (3, 8) for seed in ex["seeds"]]
+        jobs += [(t_cfg, "ring_burst", c0, seed, {"world.burst_period": k}) for k in (3, 8, 12) for seed in ex["seeds"]]
         rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
         pd.DataFrame(rows).to_csv(out / "attacks_redteam3.csv", index=False)
         print(f"redteam3 done {time.time() - t0:.0f}s", flush=True)
+    run_redteam3_delta(cfg, out, workers)
+
+
+def run_redteam3_delta(cfg: dict, out: Path, workers: int) -> None:
+    """Burst timing vs the decay strength δ (the lever already pending in RESULTS.md)."""
+    ex = cfg["experiments"]
+    d_cfg = {**cfg, "experiments": {**ex, "rules": ["v0.1"]}}
+    c0 = ex["capitals"][0]
+    jobs = [(d_cfg, s, c0, seed, {"delta": d, **w}) for d in (0.6, 0.7, 0.8)
+            for s, w in (("ring", {}), ("ring_burst", {}), ("ring_burst", {"world.burst_period": 8}),
+                         ("sybil_camo", {}), ("ring_spam_flood", {}))
+            for seed in ex["seeds"]]
+    with ProcessPoolExecutor(workers) as pool:
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+    pd.DataFrame(rows).to_csv(out / "attacks_redteam3_delta.csv", index=False)
+    print("redteam3 delta done", flush=True)
 
 
 V03_STRATEGIES = REDTEAM_STRATEGIES + REDTEAM_BASELINES + ["self", "ring_camo", "sybil", "spray", "buyer_topic",

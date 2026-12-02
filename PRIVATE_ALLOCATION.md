@@ -7,6 +7,20 @@ prove. It extends SPEC.md v0.1; every v0.1 rule stays.
 **Decided (Yan, Dec 2026):** a threshold tally committee rather than a single coordinator;
 default ballots filled automatically from likes; ballot size K = 50.
 
+**Amended after red team 1 (Yan, Dec 2026, [REDTEAM_1.md](REDTEAM_1.md)); these are rule `v0.3`:**
+1. **Envelope.** A private ballot may lower or drop an author, never raise one: b(v, a) ≤ the
+   author's v0.1 default weight d(v, a). As first written, rules 1–3 let a voter put the 25% cap on
+   any liked author every week with no pair decay: sybil farms +240% instead of +8%, bought
+   allocations 5× a bought like, top-1% 33% on real data if everyone edits (REDTEAM_1 C1, H2).
+2. **Persons, not accounts, earn.** Pool income goes only to author accounts bound to a verified
+   person (Tier ≥ 1); pair decay, the per-author cap and the self-like rule are keyed to the person.
+   Pen-names otherwise turn per-author totals into receipts (C2), double top authors' income (H1)
+   and reopen self-voting (H3).
+3. **Fallback = hold and settle later**, not public ballots (see Tally committee below; H4).
+4. **v0.2 stays** even though receipts can't be closed completely: with the amendments a buyer
+   who wants per-seller receipts has to pay a personhood per pen-name, and like-buying through
+   receipts is capped at v0.1's per-like value.
+
 ## Why
 
 Any like that a buyer can see counted can be bought. Graph rules can't tell a paid like from
@@ -38,20 +52,24 @@ For epoch e, voter v's ballot assigns weights `b(v, a)` to authors.
 2. **Total:** `Σ_a b(v, a) ≤ D_v`, where `D_v` is the total weight v's likes would give
    under v0.1 (budget, ceiling normalization, pair decay, post-age decay). `D_v` is computed
    from public data.
-3. **Per author:** `b(v, a) ≤ per_author_cap · B_v` (25%), as in v0.1.
+3. **Per author:** `b(v, a) ≤ min(per_author_cap · B_v, d(v, a))`, where d(v, a) is the weight v0.1
+   would give a from v's likes (the envelope, amendment 1). Without the d(v, a) term this rule
+   doesn't carry pair decay over.
 4. **Size:** at most `K` = 50 authors per ballot (`ballot_max_authors`, see Sizing).
 5. **Default (automatic):** the client fills the ballot with v0.1's weights for v's likes
    (top K) and updates it as v likes. No weekly confirmation is needed; an honest voter who
    never opens the ballot gets exactly v0.1's outcome. A weekly confirmation would push more
    paid sellers to defect, but it would also cut honest participation, and the design
    shouldn't depend on chores.
-6. **Changes:** the voter can move weight between liked authors, or drop an author, at any
-   time until the epoch closes. The last valid message counts.
+6. **Changes:** the voter can lower or drop any liked author at any time until the epoch closes.
+   The last valid message counts. (Amended: originally "move weight between liked authors".)
 
 Rules 1–3 make every v0.1 bound an upper bound on the private ballot, so nothing a voter
-can do privately pays more than v0.1 already allows. Within that envelope the voter chooses
-freely. A paid seller can like the buyer publicly (that's what the buyer sees and pays for),
-then move that share to creators they actually like. The buyer cannot tell.
+can do privately pays more than v0.1 already allows. (This sentence was false for the first
+draft of rule 3; with the envelope it holds.) A paid seller can like the buyer publicly (that's
+what the buyer sees and pays for), then drop that author privately. The buyer cannot tell, unless
+he controls the author's whole supporter set (REDTEAM_1 C2, closed only as far as amendment 2
+makes such authors cost a personhood each).
 
 ### Receipt-freeness (from MACI)
 
@@ -73,7 +91,7 @@ who delivered. Commons replaces it with a **threshold committee**:
 - **Key:** a joint decryption key from distributed key generation; any t = 6 members can
   decrypt, no 5 can.
 - **Privacy** fails only if 6 of 9 members collude (and even then only for the epochs they
-  share). **Liveness** fails if 4 or more are offline; the fallback below covers that.
+  share). **Liveness** fails if 4 or more are offline; pay is then held, never tallied publicly (amendment 3).
 - **Proof:** the tally proof must be produced without any member reconstructing the full
   key, i.e. collaboratively (MPC) across members. This is the hardest engineering item in
   the design; collaborative zk-SNARK proving is research-grade. If the Phase 1 spike shows it
@@ -92,10 +110,14 @@ who delivered. Commons replaces it with a **threshold committee**:
   messages and rules. The chain verifies the proof before paying.
 - **What the committee can't do:** change, add or drop ballots (the proof would fail), or
   read ballots with fewer than 6 colluding members.
-- **What it can do:** stall. If no valid proof arrives by the deadline, the epoch is tallied
-  from the public default ballots, so pay still flows, and the members who failed to
-  contribute shares lose part of their bond. The fallback is the same as v0.1, so stalling
-  only helps a briber for that one epoch.
+- **What it can do:** stall. **Amended (H4):** if no valid proof arrives by the deadline, the
+  epoch's pool is **held** and paid when a valid proof for that epoch arrives (committee
+  re-run, rotated members, or post-epoch joint decryption). If none arrives within a hard limit
+  (e.g. 4 epochs), the held pool rolls into the next epoch's pool. Public default ballots are
+  never used to pay: the first draft's public fallback let anyone who could keep 4 of 9 members
+  offline (bribe or DoS) turn an epoch back into v0.1, where bought public likes count and can be
+  verified. Members are slashed only on evidence of fault, not for being offline alone (a DoS
+  victim looks the same). Honest cost: delayed pay in rare epochs.
 
 ### Why it still needs v0.1's defenses
 
