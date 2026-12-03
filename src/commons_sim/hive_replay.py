@@ -96,7 +96,7 @@ def prepare() -> None:
                (select count(*) from posts) as posts,
                (select count(*) from posts where created_known) as posts_known
     """).df().iloc[0].to_dict()
-    (PREP / "stats.json").write_text(json.dumps({k: int(x) for k, x in stats.items()}, indent=1))
+    (PREP / "stats.json").write_text(json.dumps({k: int(x) for k, x in stats.items()}, indent=1), newline="\n")
     print(stats, flush=True)
     con.execute(f"copy acc to '{(PREP / 'accounts_idx.parquet').as_posix()}' (format parquet)")
     con.execute(f"copy (select post, author, created, created_known, is_root, category from posts) "
@@ -173,7 +173,7 @@ def baseline() -> dict:
         "top1_share_by_rshares": top_share(rs_author.reindex(voted_authors).fillna(0), 0.01),
         "top1_share_by_payout_same_posts": top_share(pay_author.reindex(voted_authors).fillna(0), 0.01),
     }
-    (out / "baseline.json").write_text(json.dumps(res, indent=1))
+    (out / "baseline.json").write_text(json.dumps(res, indent=1), newline="\n")
     print(json.dumps(res, indent=1))
     return res
 
@@ -229,13 +229,15 @@ def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
       top1:K  every post of the top-1% authors of `base_tag` goes to one of K pen-names (post % K);
               the owner keeps voting, readers' likes now spread over K authors (less pair decay).
       self:K  every post its author self-liked in the window goes to one of K alts of that author,
-              so the self-like counts (Tier 0 authors can receive pool income, SPEC §1)."""
+              so the self-like counts (Tier 0 authors can receive pool income, SPEC §1).
+      selfpaid:K  as self:K, but each alt is a separate paid-for Tier 1 person (REDTEAM_2: the
+              attack that sets the Tier 1 price bar under v0.3)."""
     if mode == "top1":
         pa = pd.read_parquet(Path("results/hive") / base_tag / "per_account.parquet")
         pa = pa[pa.author_income > 0].sort_values("author_income", ascending=False)
         owners_all = pa.id.to_numpy()[: max(1, int(round(0.01 * len(pa))))]
         sel = posts.author.isin(owners_all).to_numpy()
-    elif mode == "self":
+    elif mode in ("self", "selfpaid"):
         con = duckdb.connect()
         lk = f"read_parquet('{(PREP / 'likes').as_posix()}/*/*.parquet')"
         pp = f"read_parquet('{(PREP / 'posts.parquet').as_posix()}')"
@@ -255,10 +257,11 @@ def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
 def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None,
         inject: bool = False, split: str | None = None) -> Path:
     cfg = load_config("configs/default.toml")
-    v03 = cfg["engine"].get("v03", {}) if rule == "v0.3" else {}
-    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **v03, **overrides,
+    v03 = cfg["engine"].get("v03", {}) if rule in ("v0.3", "v0.4") else {}
+    v04 = cfg["engine"].get("v04", {}) if rule == "v0.4" else {}
+    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **v03, **v04, **overrides,
            "variant": "whitepaper" if rule == "whitepaper" else "v0.1"}
-    if rule in ("v0.2", "v0.3"):  # private ballots: at most K authors per voter per epoch
+    if rule in ("v0.2", "v0.3", "v0.4"):  # private ballots: at most K authors per voter per epoch
         eng["ballot_max_authors"] = overrides.get("ballot_max_authors", eng.get("v02_ballot_max_authors", 20))
     params = Params.from_dict(eng)
     acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
@@ -277,9 +280,10 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         if mode == "top1":  # isolate the pen-name effect: the owner's likes on their own pen-names stay void
             drop_self = orig
     n_extra = len(owner)
+    paid = bool(split) and split.startswith("selfpaid")  # alts are separate, paid-for Tier 1 persons
     n_tot = n_acc + (2 if inject else 0) + n_extra
     engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
-    if n_extra:  # pen-names / alts belong to their owner's person (used when person_keyed)
+    if n_extra and not paid:  # pen-names / alts belong to their owner's person (used when person_keyed)
         engine.set_person(np.concatenate([np.arange(n_tot - n_extra), owner]).astype(np.int64))
     author_inc = np.zeros(n_tot)
     disc_inc = np.zeros(n_tot)
@@ -300,8 +304,11 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         stake = hp[month].to_numpy()
         if inject:
             tiers, stake = np.append(tiers, [2, 2]), np.append(stake, [0.0, 0.0])
-        if n_extra:  # pen-names / alts: no stake; Tier 0 unless bound to their owner's person
-            extra_t = tiers[owner] if params.person_keyed else np.zeros(n_extra, dtype=int)
+        if n_extra:  # pen-names / alts: no stake; Tier 0 unless bound to their owner's person or paid for
+            if paid:
+                extra_t = np.ones(n_extra, dtype=int)
+            else:
+                extra_t = tiers[owner] if params.person_keyed else np.zeros(n_extra, dtype=int)
             tiers, stake = np.append(tiers, extra_t), np.append(stake, np.zeros(n_extra))
         engine.set_stake(stake)
         engine.set_tier(tiers)
@@ -352,11 +359,12 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
     names = acc.name.tolist() + (list(INJECTED) if inject else []) + [f"__split{i}" for i in range(n_extra)]
     owners = np.concatenate([np.arange(n_acc + (2 if inject else 0)), owner]).astype(np.int64)
     pd.DataFrame({"id": np.arange(n_tot), "name": names, "owner": owners, "author_income": author_inc / n_epochs,
-                  "discovery_income": disc_inc / n_epochs}).to_parquet(out / "per_account.parquet", index=False)
+                  "discovery_income": disc_inc / n_epochs, "rep": engine.rep}).to_parquet(out / "per_account.parquet",
+                                                                                         index=False)
     (out / "params.json").write_text(json.dumps(
         {"rule": rule, "personhood": personhood, "overrides": overrides, "epochs": n_epochs, "inject": inject,
          "split": split,
-         "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.__dict__.items()}}, indent=1))
+         "params": {k: (list(v) if isinstance(v, tuple) else v) for k, v in params.__dict__.items()}}, indent=1), newline="\n")
     return out
 
 
@@ -390,7 +398,7 @@ def summarize(tags: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13)) -> dict:
+def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13), out_name: str = "flagged_impact.json") -> dict:
     """Re-detect the largest insular cluster in a 30-day window and compare its members'
     income with ring detection on (tag_on) and off (tag_off)."""
     import random
@@ -430,7 +438,7 @@ def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13)) -> dict:
         "pool_moved_by_ring_rules": float((on.author_income - off.author_income).abs().sum() / 2),
     }
     res["cluster_income_change_pct"] = 100 * (res["income_on"] / res["income_off"] - 1) if res["income_off"] else None
-    (Path("results/hive") / "flagged_impact.json").write_text(json.dumps(res, indent=1))
+    (Path("results/hive") / out_name).write_text(json.dumps(res, indent=1), newline="\n")
     print(json.dumps(res, indent=1))
     return res
 
@@ -483,7 +491,7 @@ def detect(tag: str) -> dict:
         "honest_median_stranger_share": float(shares[~shares.author.isin([rnd, top])].share.median()),
         "tradeoff": res.to_dict(orient="records"),
     }
-    (d / "detect.json").write_text(json.dumps(summary, indent=1))
+    (d / "detect.json").write_text(json.dumps(summary, indent=1), newline="\n")
     print(res.round(2).to_string(index=False))
     print({k: round(v, 3) for k, v in summary.items() if k != "tradeoff"})
     return summary
@@ -509,23 +517,14 @@ def split_summary(tag: str, base: str = "v0.1_heuristic") -> dict:
         "owners_median_change_pct": float(100 * np.median(so[ok] / bo[ok] - 1)) if ok.any() else None,
         "owners_gaining_over_10pct_share": float(100 * ((so[ok] / bo[ok] - 1) > 0.10).mean()) if ok.any() else None,
     }
-    (d / "split_summary.json").write_text(json.dumps(res, indent=1))
+    (d / "split_summary.json").write_text(json.dumps(res, indent=1), newline="\n")
     print(json.dumps(res, indent=1))
     return res
 
 
-def griefable(last_epoch: int = 12, personhood: str = "heuristic", base_tag: str = "v0.1_heuristic") -> dict:
-    """Griefing ring detection on the real like graph (REDTEAM_1.md). Rebuilds the clusters the
-    engine sees in the 30-day window ending with `last_epoch` and computes, for each cluster of
-    size >= ring_min_size, how many Tier 1 griefers who like every member post in the window
-    would push it over both thresholds (SPEC §5b), assuming they land in the cluster:
-        coverage   (N + gP) / (P (n - 1 + g)) > c*      ->  g > ((n - 1) c* P - N) / ((1 - c*) P)
-        insularity (I_in + gP) / (R + gP) > i*          ->  g > (i* R - I_in) / ((1 - i*) P)
-    N distinct internal likes on member posts, P member posts, R likes received, I_in from members."""
-    import random
-
-    import igraph as ig
-
+def _ring_window(last_epoch: int, personhood: str = "heuristic"):
+    """The 30-day like window ending with `last_epoch` as the engine's ring detection sees it:
+    (params, likes L with authors, undirected edge counts u >= ring_min_edge_likes, nodes, recent posts)."""
     cfg = load_config("configs/default.toml")
     p = Params.from_dict({**cfg["engine"], "variant": "v0.1"})
     acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
@@ -544,27 +543,51 @@ def griefable(last_epoch: int = 12, personhood: str = "heuristic", base_tag: str
     u = u.groupby(level=[0, 1]).sum()
     u = u[u >= p.ring_min_edge_likes]
     nodes = np.unique(np.concatenate([u.index.get_level_values(0), u.index.get_level_values(1)]))
+    recent = posts[(posts.created >= e0) & (posts.created < e1)]
+    return p, L, u, nodes, recent, list(eps)
+
+
+def _cluster_stats(m: set, L: pd.DataFrame, recent: pd.DataFrame):
+    """(insularity, coverage, R, I_in, P, N) of member set m, as in SPEC §5b."""
+    n = len(m)
+    recv = L[L.author.isin(m)]
+    R = len(recv)
+    I_in = int(recv.voter.isin(m).sum())
+    mp = recent[recent.author.isin(m)]
+    P = len(mp)
+    if R == 0 or P == 0 or n < 2:
+        return 0.0, 0.0, R, I_in, P, 0
+    N = int(recv[recv.voter.isin(m) & recv.post.isin(mp.post)].shape[0])
+    return I_in / R, N / (P * (n - 1)), R, I_in, P, N
+
+
+def griefable(last_epoch: int = 12, personhood: str = "heuristic", base_tag: str = "v0.1_heuristic") -> dict:
+    """Griefing ring detection on the real like graph (REDTEAM_1.md). Rebuilds the clusters the
+    engine sees in the 30-day window ending with `last_epoch` and computes, for each cluster of
+    size >= ring_min_size, how many Tier 1 griefers who like every member post in the window
+    would push it over both thresholds (SPEC §5b), assuming they land in the cluster:
+        coverage   (N + gP) / (P (n - 1 + g)) > c*      ->  g > ((n - 1) c* P - N) / ((1 - c*) P)
+        insularity (I_in + gP) / (R + gP) > i*          ->  g > (i* R - I_in) / ((1 - i*) P)
+    N distinct internal likes on member posts, P member posts, R likes received, I_in from members."""
+    import random
+
+    import igraph as ig
+
+    p, L, u, nodes, recent, eps = _ring_window(last_epoch, personhood)
     g = ig.Graph(n=len(nodes), edges=list(zip(np.searchsorted(nodes, u.index.get_level_values(0)).tolist(),
                                                np.searchsorted(nodes, u.index.get_level_values(1)).tolist())))
     ig.set_random_number_generator(random.Random(p.seed))
     part = g.community_multilevel(weights=u.to_numpy(float).tolist())
     inc = pd.read_parquet(Path("results/hive") / base_tag / "per_account.parquet").set_index("id").author_income
-    recent = posts[(posts.created >= e0) & (posts.created < e1)]
     rows = []
     for c in part:
         if len(c) < p.ring_min_size:
             continue
         m = set(nodes[c].tolist())
         n = len(m)
-        recv = L[L.author.isin(m)]
-        R = len(recv)
-        I_in = int(recv.voter.isin(m).sum())
-        mp = recent[recent.author.isin(m)]
-        P = len(mp)
+        I, cov, R, I_in, P, N = _cluster_stats(m, L, recent)
         if R == 0 or P == 0:
             continue
-        N = int(recv[recv.voter.isin(m) & recv.post.isin(mp.post)].shape[0])
-        I, cov = I_in / R, N / (P * (n - 1))
         cs, ins = p.ring_coverage, p.ring_insularity
         g_cov = max(0.0, ((n - 1) * cs * P - N) / ((1 - cs) * P))
         g_ins = max(0.0, (ins * R - I_in) / ((1 - ins) * P))
@@ -581,7 +604,60 @@ def griefable(last_epoch: int = 12, personhood: str = "heuristic", base_tag: str
                                       "sizes_median": float(s["size"].median()) if len(s) else None}
     res["g_min_over_size_median"] = float((open_.g_min / open_["size"]).median()) if len(open_) else None
     out = Path("results/hive") / "griefable.json"
-    out.write_text(json.dumps(res, indent=1))
+    out.write_text(json.dumps(res, indent=1), newline="\n")
+    print(json.dumps(res, indent=1))
+    return res
+
+
+def louvain_stability(last_epoch: int = 12, runs: int = 10, personhood: str = "heuristic") -> dict:
+    """REDTEAM_2 (L4): how much the flagged set on the real like graph depends on the community
+    algorithm's random seed and node order. Runs Louvain (igraph multilevel, the engine's choice) and
+    Leiden (modularity) `runs` times with a different seed and a shuffled node order, applies the
+    SPEC §5b test to every community (full membership, and the v0.3 'split' core), and compares the
+    flagged member sets (Jaccard against run 0; members flagged in every run vs in any run)."""
+    import random
+
+    import igraph as ig
+
+    p, L, u, nodes, recent, eps = _ring_window(last_epoch, personhood)
+    s0 = np.searchsorted(nodes, u.index.get_level_values(0))
+    s1 = np.searchsorted(nodes, u.index.get_level_values(1))
+    wts = u.to_numpy(float)
+    res = {"window_epochs": [int(eps[0]), last_epoch], "nodes": int(len(nodes)), "edges": int(len(u)), "runs": runs}
+    for algo in ("louvain", "leiden"):
+        sets = {"full": [], "core": []}
+        for r in range(runs):
+            perm = np.random.default_rng([r, 4242]).permutation(len(nodes))  # node i gets graph id perm[i]
+            g = ig.Graph(n=len(nodes), edges=list(zip(perm[s0].tolist(), perm[s1].tolist())))
+            ig.set_random_number_generator(random.Random(r))
+            if algo == "louvain":
+                part = g.community_multilevel(weights=wts.tolist())
+            else:
+                part = g.community_leiden(objective_function="modularity", weights=wts.tolist(), n_iterations=-1)
+            inv = np.argsort(perm)  # graph id -> node index
+            flagged = {"full": set(), "core": set()}
+            for c in part:
+                if len(c) < p.ring_min_size:
+                    continue
+                m = set(nodes[inv[np.asarray(c)]].tolist())
+                inside = L[L.author.isin(m) & L.voter.isin(m)]
+                for mode, mm in (("full", m), ("core", m & set(inside.author.tolist()))):
+                    if len(mm) < p.ring_min_size:
+                        continue
+                    I, cov, *_ = _cluster_stats(mm, L, recent)
+                    if I > p.ring_insularity and cov > p.ring_coverage:
+                        flagged[mode] |= mm
+            for mode in sets:
+                sets[mode].append(flagged[mode])
+        for mode, ss in sets.items():
+            base = ss[0]
+            jac = [len(s & base) / len(s | base) if (s | base) else 1.0 for s in ss]
+            every, anyr = set.intersection(*ss), set.union(*ss)
+            res[f"{algo}_{mode}"] = {"flagged_members_per_run": [len(s) for s in ss],
+                                     "jaccard_vs_run0_min": float(min(jac)), "jaccard_vs_run0_mean": float(np.mean(jac)),
+                                     "flagged_in_every_run": len(every), "flagged_in_any_run": len(anyr)}
+    out = Path("results/hive") / f"louvain_stability_e{last_epoch}.json"
+    out.write_text(json.dumps(res, indent=1), newline="\n")
     print(json.dumps(res, indent=1))
     return res
 
@@ -592,13 +668,13 @@ def main(argv=None) -> None:
     sub.add_parser("prepare")
     sub.add_parser("baseline")
     r = sub.add_parser("run")
-    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "v0.3", "whitepaper"])
+    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "v0.3", "v0.4", "whitepaper"])
     r.add_argument("--inject", action="store_true", help="add two like-buying accounts (see inject_buyers)")
     r.add_argument("--personhood", default="heuristic", choices=["heuristic", "all_human"])
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")
     r.add_argument("--tag")
     r.add_argument("--epochs", type=int)
-    r.add_argument("--split", help="author splitting (REDTEAM_1.md): top1:K or self:K")
+    r.add_argument("--split", help="author splitting (REDTEAM_1.md): top1:K, self:K or selfpaid:K")
     s = sub.add_parser("summary")
     s.add_argument("tags", nargs="*")
     ss = sub.add_parser("splitsum")
@@ -606,9 +682,13 @@ def main(argv=None) -> None:
     ss.add_argument("--base", default="v0.1_heuristic")
     gf = sub.add_parser("griefable")
     gf.add_argument("--last-epoch", type=int, default=12)
+    ls = sub.add_parser("louvain")
+    ls.add_argument("--last-epoch", type=int, default=12)
+    ls.add_argument("--runs", type=int, default=10)
     f = sub.add_parser("flagged")
     f.add_argument("--on", default="v0.1_heuristic")
     f.add_argument("--off", default="v0.1_heuristic_noring")
+    f.add_argument("--out", default="flagged_impact.json")
     dt = sub.add_parser("detect")
     dt.add_argument("tag", nargs="?", default="buy_flag")
     args = ap.parse_args(argv)
@@ -618,11 +698,14 @@ def main(argv=None) -> None:
     if args.cmd == "griefable":
         griefable(args.last_epoch)
         return
+    if args.cmd == "louvain":
+        louvain_stability(args.last_epoch, args.runs)
+        return
     if args.cmd == "detect":
         detect(args.tag)
         return
     if args.cmd == "flagged":
-        flagged_impact(args.on, args.off)
+        flagged_impact(args.on, args.off, out_name=args.out)
         return
     if args.cmd == "prepare":
         prepare()

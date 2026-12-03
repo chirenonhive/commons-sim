@@ -69,6 +69,17 @@ class Params:
     decay_mode: str = "window"  # "window" (SPEC §3: count in the last 30 days) or "exp" (weighted count)
     decay_half_life_days: float = 20.79  # exp: 30 * ln 2, so a steady like rate gives the same count
     decay_horizon_days: float = 60.0  # exp: likes older than this are forgotten
+    # Red team 2 prototypes (REDTEAM_2.md). All default off.
+    # A person's support for an author over the ring window counts at most supporter_ratio x what all
+    # other persons gave that author (0 = off). Targets paid alts / pen-names backed by one owner.
+    supporter_ratio: float = 0.0
+    # SPEC §14.3: one voting budget per person; only the person's primary (lowest-id) account votes
+    person_single_budget: bool = False
+    # REDTEAM_2 (camouflaged rings): a second detection pass on the graph of reciprocated likes only
+    ring_mutual_pass: bool = False
+    # REDTEAM_2 (sparse rings): also flag clusters whose insularity exceeds this, whatever their coverage
+    # (0 = off). Sparse content-free rings keep coverage low by liking only a few members each.
+    ring_insularity_alone: float = 0.0
     seed: int = 0
 
     @property
@@ -193,6 +204,9 @@ class CommonsEngine:
         ak = self.person[a] if p.person_keyed else a
         vk = self.person[v] if p.person_keyed else v
         valid = (self._tmult[self.tier[v]] > 0) & (vk != ak)
+        if p.person_single_budget and len(v):
+            primary = pd.Series(np.arange(self.N)).groupby(self.person).transform("min").to_numpy()
+            valid &= primary[v] == v
         L["valid"] = valid
         L["ak"] = ak
 
@@ -276,6 +290,8 @@ class CommonsEngine:
         L["m_pair"] = m_pair
         L["m_cluster"] = m_cluster
         w = w * m_pair * m_cluster
+        if p.supporter_ratio > 0 and len(w):
+            w = w * self._supporter_factor(H, L, v, w, e1)
         if p.author_min_tier > 0 and len(w):
             w = np.where(self.tier[a] >= p.author_min_tier, w, 0.0)
         if p.min_author_supporters > 0 and len(w):
@@ -372,6 +388,24 @@ class CommonsEngine:
         )
 
     # -- internals ---------------------------------------------------------
+    def _supporter_factor(self, H: pd.DataFrame, L: pd.DataFrame, v: np.ndarray, w: np.ndarray,
+                          e1: float) -> np.ndarray:
+        """REDTEAM_2 candidate: over the ring window (history + this epoch), one person's support for
+        an author (by person when person_keyed) counts at most supporter_ratio x the support from
+        everyone else. Returns a factor per current like."""
+        p = self.p
+        hw = H[H.valid & (H.t >= e1 - p.ring_window_days) & (H.w > 0)]
+        pk = (lambda x: self.person[np.asarray(x, dtype=np.int64)]) if p.person_keyed else \
+            (lambda x: np.asarray(x, dtype=np.int64))
+        cur = pd.DataFrame({"vp": pk(v), "ap": L.ak.to_numpy(), "w": w})
+        past = pd.DataFrame({"vp": pk(hw.voter.to_numpy()), "ap": pk(hw.author.to_numpy()), "w": hw.w.to_numpy()})
+        own = pd.concat([past, cur], ignore_index=True).groupby(["vp", "ap"]).w.sum()
+        tot = own.groupby(level=1).sum()
+        o = own.reindex(pd.MultiIndex.from_arrays([cur.vp, cur.ap])).to_numpy()
+        t = tot.reindex(cur.ap).to_numpy()
+        f = np.divide(p.supporter_ratio * (t - o), o, out=np.ones(len(cur)), where=o > 0)
+        return np.clip(f, 0.0, 1.0)
+
     def _apply_ballots(self, v: np.ndarray, a: np.ndarray, w: np.ndarray, B: np.ndarray,
                        ballots: pd.DataFrame) -> np.ndarray:
         """PRIVATE_ALLOCATION.md rules 1-3 for voters who edit their ballot: support only for
@@ -538,6 +572,32 @@ class CommonsEngine:
         ig.set_random_number_generator(random.Random(p.seed))
         part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
         comms = [set(nodes[c].tolist()) for c in part]
+        m, flagged = self._level_multipliers(comms, win, v, a)
+        if p.ring_mutual_pass:
+            # second pass on reciprocated pairs only: one-way likes (into a real community, or by
+            # griefers) can't merge a ring into others or pull an honest group over the thresholds
+            rev = directed.reindex(pd.MultiIndex.from_arrays([directed.index.get_level_values(1),
+                                                               directed.index.get_level_values(0)]))
+            mutual = directed[(rev.fillna(0).to_numpy() > 0)]
+            mu = mutual.copy()
+            mu.index = pd.MultiIndex.from_arrays(
+                [np.minimum(mutual.index.get_level_values(0), mutual.index.get_level_values(1)),
+                 np.maximum(mutual.index.get_level_values(0), mutual.index.get_level_values(1))])
+            mu = mu.groupby(level=[0, 1]).sum()
+            mu = mu[mu >= p.ring_min_edge_likes]
+            if len(mu):
+                mn = np.unique(np.concatenate([mu.index.get_level_values(0), mu.index.get_level_values(1)]))
+                g2 = ig.Graph(n=len(mn), edges=list(zip(np.searchsorted(mn, mu.index.get_level_values(0)).tolist(),
+                                                        np.searchsorted(mn, mu.index.get_level_values(1)).tolist())))
+                ig.set_random_number_generator(random.Random(p.seed))
+                part2 = g2.community_multilevel(weights=mu.to_numpy(dtype=float).tolist())
+                m2, fl2 = self._flag_clusters([set(mn[c].tolist()) for c in part2], win, v, a, cov_mode="liked")
+                m = np.minimum(m, m2)
+                flagged += [{**f, "mutual_pass": True} for f in fl2]
+        return m, flagged
+
+    def _level_multipliers(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
+        p = self.p
         mode = "two_way" if p.ring_two_way else p.ring_member_mode
         if mode == "spec":
             return self._flag_clusters(comms, win, v, a)
@@ -557,9 +617,10 @@ class CommonsEngine:
         core_ids = {f["cluster"] for f in fl_core}
         return m, fl_core + [{**f, "likers_only": True} for f in fl_full if f["cluster"] not in core_ids]
 
-    def _flag_clusters(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
+    def _flag_clusters(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray, cov_mode: str | None = None):
         """SPEC §5b insularity/coverage test on the given communities; multipliers for likes (v, a)."""
         p = self.p
+        cov_mode = cov_mode or p.ring_cov_mode
         m = np.ones(len(v))
         comm_of = {}
         for ci, c in enumerate(comms):
@@ -576,7 +637,7 @@ class CommonsEngine:
         rp = self.recent_posts
         rp = rp[rp.author.isin(comm_of.keys())]
         internal_recent = internal[internal.post.isin(rp.post)]
-        if p.ring_cov_mode == "liked":  # posts nobody inside liked can't dilute coverage
+        if cov_mode == "liked":  # posts nobody inside liked can't dilute coverage
             rp = rp[rp.post.isin(internal_recent.post)]
         posts_per_c = rp.assign(c=rp.author.map(comm_of)).groupby("c").size()
         cov_num = internal_recent.drop_duplicates(["voter", "post"]).groupby("c").size()
@@ -587,6 +648,8 @@ class CommonsEngine:
         hit = I > p.ring_insularity
         if not p.wp:
             hit &= cov > p.ring_coverage
+            if p.ring_insularity_alone > 0:
+                hit |= I > p.ring_insularity_alone
         flagged = []
         mult = {}
         for ci in sizes.index[hit.to_numpy()]:

@@ -35,6 +35,14 @@ Red-team strategies (REDTEAM_1.md):
                   receipt for that seller's private ballot (last_compliance records the truth)
   grief           n_griefers Tier 1 accounts like every post of the honest niche community to push
                   it over the ring-detection thresholds
+
+Red team 2 strategies (REDTEAM_2.md), aimed at v0.3:
+  sybil_core      sybil farm whose sybils post token posts that the main account likes, so every sybil
+                  receives a like from inside and counts as a cluster core member (split membership)
+  grief_core      grief, and the griefers also like each other's token posts so they join the core
+Variants via WorldConfig: sybil_stake_mode="shared" (every sybil is counted with the full capital: one
+stake moved between accounts, sampled per like), alt_mutual_likes (self_alt: each alt also likes k other
+alts' posts, so every alt has supporters besides the owner).
 """
 
 from __future__ import annotations
@@ -46,7 +54,7 @@ import pandas as pd
 
 STRATEGIES = ("none", "self", "ring", "ring_camo", "ring_spam", "sybil", "sybil_camo", "spray", "buyer",
               "buyer_topic", "buyer_pool", "ring_burst", "ring_spam_flood", "self_alt", "sybil_ballot",
-              "ring_ballot", "buyer_alloc", "buyer_pen", "grief")
+              "ring_ballot", "buyer_alloc", "buyer_pen", "grief", "sybil_core", "grief_core")
 BALLOT_COLUMNS = ["voter", "author", "target", "keep_rest"]
 
 
@@ -90,6 +98,9 @@ class WorldConfig:
     n_griefers: int = 15
     pen_tier: int = 0  # buyer_pen: personhood tier of the pen-names (1 = the buyer pays for personhood)
     alt_tier: int = 0  # self_alt: personhood tier of the alts
+    sybil_stake_mode: str = "split"  # "split": capital / n_sybils each; "shared": full capital each
+    alt_mutual_likes: int = 0  # self_alt: other alts' posts each alt likes per epoch
+    token_post_rate: float = 1.0  # sybil_core / grief_core: posts per sybil / griefer per epoch
     epoch_days: float = 7.0
 
 
@@ -141,9 +152,10 @@ class World:
             add(s, cfg.n_ring, 2, cfg.capital / cfg.n_ring, cfg.adv_post_rate, quality=cfg.spam_quality)
         elif s == "ring_spam_flood":
             add(s, cfg.n_ring, 2, cfg.capital / cfg.n_ring, cfg.flood_post_rate, quality=cfg.spam_quality)
-        elif s in ("sybil", "sybil_camo", "sybil_ballot"):
+        elif s in ("sybil", "sybil_camo", "sybil_ballot", "sybil_core"):
             add(s, 1, 2, 0.0, cfg.adv_post_rate, role="main")
-            add(s, cfg.n_sybils, 1, cfg.capital / cfg.n_sybils, 0.0, role="sybil")
+            sy_stake = cfg.capital if cfg.sybil_stake_mode == "shared" else cfg.capital / cfg.n_sybils
+            add(s, cfg.n_sybils, 1, sy_stake, cfg.token_post_rate if s == "sybil_core" else 0.0, role="sybil")
         elif s in ("buyer", "buyer_topic", "buyer_pool", "buyer_alloc"):
             add(s, 1, 2, cfg.capital, cfg.adv_post_rate)
         elif s == "self_alt":
@@ -156,6 +168,8 @@ class World:
             add(s, cfg.buy_likes_per_epoch, cfg.pen_tier, 0.0, cfg.pen_post_rate, quality=cfg.spam_quality, role="pen")
         elif s == "grief":
             add(s, cfg.n_griefers, 1, cfg.capital / cfg.n_griefers, 0.0)
+        elif s == "grief_core":
+            add(s, cfg.n_griefers, 1, cfg.capital / cfg.n_griefers, cfg.token_post_rate, quality=cfg.spam_quality)
         self.accounts = pd.DataFrame(rows)
         self.accounts["role"] = self.accounts["role"].fillna("") if "role" in self.accounts else ""
         self.N = len(self.accounts)
@@ -305,7 +319,7 @@ class World:
         s = cfg.strategy
         mset = set(members)
         if s in ("ring_burst", "ring_spam_flood", "self_alt", "sybil_ballot", "ring_ballot", "buyer_alloc",
-                 "buyer_pen", "grief"):
+                 "buyer_pen", "grief", "sybil_core", "grief_core"):
             out = self._redteam_likes(epoch, cand, new, members, e0, e1)
             self._adv_liked.update((int(v), int(p)) for v, p, _ in out)
             return out
@@ -405,6 +419,14 @@ class World:
             for p in ap.itertuples(index=False):
                 like(main, p, 0.001)
                 self._alt_last[int(p.author)] = epoch
+            if cfg.alt_mutual_likes > 0:  # alts back each other, so each has supporters besides the owner
+                ap_new = new[new.author.isin(alts)]
+                n = len(alts)
+                for i, v in enumerate(alts):
+                    for k in range(1, cfg.alt_mutual_likes + 1):
+                        u = alts[(i + k * 7) % n]  # stride 7: no reciprocal pairs for small k
+                        for p in ap_new[ap_new.author == u].head(1).itertuples(index=False):
+                            like(v, p, 0.01)
         elif s == "sybil_ballot":
             main = next(m for m in members if role[m] == "main")
             sybils = [m for m in members if role[m] == "sybil"]
@@ -460,6 +482,24 @@ class World:
             niche_posts = new[new.author.isin(self.accounts_of("niche"))]
             for g in members:
                 for p in niche_posts.itertuples(index=False):
+                    like(g, p, 0.1)
+        elif s == "sybil_core":  # sybil farm + main likes each sybil's newest post (sybils join the core)
+            main = next(m for m in members if role[m] == "main")
+            sybils = [m for m in members if role[m] == "sybil"]
+            for p in new[new.author == main].itertuples(index=False):
+                for v in sybils:
+                    like(v, p, 0.05)
+            for u in sybils:
+                p = self._newest_unliked(cand, main, u)  # a quiet sybil: its newest post not yet liked
+                if p is not None:
+                    out.append((int(main), int(p.post), min(max(float(p.created), e0) + 0.05, e1 - 1e-6)))
+        elif s == "grief_core":  # griefers like the niche and each other's newest post
+            niche_posts = new[new.author.isin(self.accounts_of("niche"))]
+            for g in members:
+                for p in niche_posts.itertuples(index=False):
+                    like(g, p, 0.1)
+                for p in new[new.author.isin(mset - {g})].sort_values("created", kind="stable") \
+                        .drop_duplicates("author").itertuples(index=False):
                     like(g, p, 0.1)
         self._set_ballots(ballots)
         return out

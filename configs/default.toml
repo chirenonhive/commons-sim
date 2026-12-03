@@ -51,6 +51,8 @@ decay_half_life_days = 20.79
 decay_horizon_days = 60.0
 # v0.3 = v0.2 + fixes adopted after red team 1 (REDTEAM_1.md, "Decisions taken")
 v03 = { ballot_envelope = true, author_min_tier = 1, person_keyed = true, ring_member_mode = "split", delta = 0.6 }
+# v0.4 = v0.3 + fixes adopted after red team 2 (REDTEAM_2.md, "Decisions taken")
+v04 = { ring_mutual_pass = true, person_single_budget = true }
 seed = 0
 
 [world]             # synthetic population (src/commons_sim/synthetic.py)

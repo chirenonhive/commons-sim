@@ -54,11 +54,14 @@ def make_engine(rule: str, accounts: pd.DataFrame, eng: dict):
         return CommonsEngine(
             Params.from_dict({**eng, "variant": "v0.1", "pair_discount": 0.0, "enable_clusters": False}), accounts
         )
-    if rule in FIX_RULES:  # red-team fix prototypes (REDTEAM_1.md)
+    if rule in FIX_RULES:  # red-team fix prototypes (REDTEAM_1.md, REDTEAM_2.md)
         base, ov = FIX_RULES[rule]
-        return make_engine(base, accounts, {**eng, **ov})
+        # `_ovr` is applied after the v0.3 table, so fix rules and job overrides can change v0.3 keys
+        return make_engine(base, accounts, {**eng, **ov, "_ovr": {**ov, **eng.get("_ovr", {})}})
     if rule == "v0.3":  # v0.2 plus the fixes adopted after red team 1 (configs/default.toml [engine.v03])
-        return make_engine("v0.2", accounts, {**eng, **eng.get("v03", {})})
+        return make_engine("v0.2", accounts, {**eng, **eng.get("v03", {}), **eng.get("_ovr", {})})
+    if rule == "v0.4":  # v0.3 plus the fixes adopted after red team 2 (configs/default.toml [engine.v04])
+        return make_engine("v0.3", accounts, {**eng, "_ovr": {**eng.get("v04", {}), **eng.get("_ovr", {})}})
     raise ValueError(rule)
 
 
@@ -74,6 +77,18 @@ FIX_RULES = {
     "v0.1-ringsplit": ("v0.1", {"ring_member_mode": "split"}),  # core judged alone; pure likers still caught
     "v0.1-decayexp": ("v0.1", {"decay_mode": "exp"}),  # exponentially weighted pair-decay count
     "v0.1-decayexp30": ("v0.1", {"decay_mode": "exp", "decay_half_life_days": 30.0, "decay_horizon_days": 90.0}),
+    # red team 2 candidates on top of v0.3 (REDTEAM_2.md)
+    "v0.3-sup1": ("v0.3", {"supporter_ratio": 1.0}),  # no person gives an author more than all others
+    "v0.3-sup3": ("v0.3", {"supporter_ratio": 3.0}),  # ... more than 3x all others
+    "v0.3-covliked": ("v0.3", {"ring_cov_mode": "liked"}),
+    "v0.3-rep115": ("v0.3", {"rep_max": 1.15}),
+    "v0.3-mutual": ("v0.3", {"ring_mutual_pass": True}),  # second ring pass on reciprocated likes only
+    "v0.3-ins95": ("v0.3", {"ring_insularity_alone": 0.95}),  # flag insularity > 0.95 whatever the coverage
+    "v0.3-mutual-ins95": ("v0.3", {"ring_mutual_pass": True, "ring_insularity_alone": 0.95}),
+    # the red team 2 package that held up: reciprocal ring pass, one voting budget per person
+    "v0.3-rt2": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True}),
+    "v0.3-rt2-t1q": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True,
+                              "tier_mult": (0.0, 0.25, 1.0, 1.0)}),  # ... and Tier 1 weighs 0.25, not 0.5
 }
 
 
@@ -117,7 +132,8 @@ def simulate(wcfg: WorldConfig, rules, eng: dict, epochs: int, warmup: int, pool
 # ---------------------------------------------------------------------------
 def attack_job(args):
     cfg, strategy, capital, seed, overrides = args
-    eng = {**cfg["engine"], **{k: v for k, v in overrides.items() if not k.startswith("world.")}}
+    e_ov = {k: v for k, v in overrides.items() if not k.startswith("world.")}
+    eng = {**cfg["engine"], **e_ov, "_ovr": e_ov}
     wov = {k[6:]: v for k, v in overrides.items() if k.startswith("world.")}
     ex = cfg["experiments"]
     rules = ex["rules"]
@@ -168,7 +184,7 @@ def honest_job(args):
     ex = cfg["experiments"]
     if rules is None:
         rules = ["hive", "whitepaper", "v0.1", "v0.1-noring"] if not overrides else ["v0.1", "v0.1-noring"]
-    eng = {**cfg["engine"], **overrides}
+    eng = {**cfg["engine"], **overrides, "_ovr": dict(overrides)}
     world, inc, flagged = simulate(world_config(cfg, strategy="none", seed=seed), rules, eng,
                                    ex["epochs"], ex["warmup_epochs"], ex["pool_per_account"])
     rows = []
@@ -195,6 +211,14 @@ def honest_job(args):
             row["vs_v01_honest_losing_over_10pct_share"] = 100 * float((ch < -0.10).mean())
             row["vs_v01_honest_losing_over_25pct_share"] = 100 * float((ch < -0.25).mean())
             row["vs_v01_niche_change_pct"] = 100 * (tot[niche].sum() / b[niche].sum() - 1)
+        if r.startswith("v0.3-") and "v0.3" in inc:  # red team 2 candidates: honest cost against v0.3
+            b = inc["v0.3"].total.to_numpy()
+            ok = honest & (b > 0)
+            ch = (tot[ok] - b[ok]) / b[ok]
+            row["vs_v03_median_honest_change_pct"] = 100 * float(np.median(ch))
+            row["vs_v03_honest_losing_over_10pct_share"] = 100 * float((ch < -0.10).mean())
+            row["vs_v03_honest_losing_over_25pct_share"] = 100 * float((ch < -0.25).mean())
+            row["vs_v03_niche_change_pct"] = 100 * (tot[niche].sum() / b[niche].sum() - 1)
         if r.startswith("v0.1") and base is not None:
             b = base.total.to_numpy()
             loss = np.maximum(0.0, b - tot)
@@ -432,6 +456,62 @@ def run_v03(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
         print(f"v03 done {time.time() - t0:.0f}s", flush=True)
 
 
+# Red team 2 (REDTEAM_2.md): parts run separately with --part; each writes <part>_rt2.csv files.
+RT2_PARTS = {
+    # step 1, spec gap M6.5: one stake hopped between sybils and sampled per like ("shared") vs split
+    "spec": (["v0.1", "v0.3"], [("sybil", {}), ("sybil", {"world.sybil_stake_mode": "shared"})], True),
+    # step 2: can a supporter-ratio rule lower the Tier 1 price bar? Paid alts / pen-names / sybils
+    "tier": (["v0.1", "v0.3", "v0.3-sup1", "v0.3-sup3"],
+             [("self_alt", {"world.alt_tier": 1}), ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 2}),
+              ("buyer_pen", {"world.pen_tier": 1}), ("sybil", {}), ("sybil_camo", {}), ("ring", {}), ("buyer", {})],
+             True),
+    # step 5: residual attacks (flooding coverage, rings of 2 and 3, reputation cap)
+    "residual": (["v0.1", "v0.3", "v0.3-covliked", "v0.3-rep115"],
+                 [("ring_spam_flood", {}), ("ring_spam", {}), ("ring", {"world.n_ring": 2}),
+                  ("ring", {"world.n_ring": 3}), ("ring_camo", {"world.n_ring": 2})], False),
+    # step 6: attacks aimed at v0.3's own mechanisms
+    "attack": (["v0.1", "v0.3"],
+               [("sybil_core", {}), ("grief_core", {}), ("grief", {}), ("ring_burst", {"world.burst_period": 8}),
+                ("ring_burst", {"world.burst_period": 12}), ("sybil", {"world.sybil_stake_mode": "shared"}),
+                ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 2})], True),
+    # step 2 follow-up: the worst case of paid alts that also spend their own budgets on each other
+    "tierbar": (["v0.3", "v0.3-covliked"],
+                [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": k}) for k in (5, 10, 20)], False),
+    # the candidate package against every attack in the v0.3 battery (one capital; all seeds)
+    "candidate": (["v0.3", "v0.3-rt2"], [(s, {}) for s in V03_STRATEGIES], False),
+    # the camouflaged ring (grief_core) and its neighbours under the two coverage fixes
+    "mutual": (["v0.3", "v0.3-covliked", "v0.3-mutual"],
+               [("grief_core", {}), ("grief", {}), ("ring_spam_flood", {}), ("ring_spam", {}), ("ring", {}),
+                ("ring_camo", {}), ("sybil", {}), ("sybil_core", {}), ("ring", {"world.n_ring": 2})], True),
+    # sparse content-free rings (paid alts liking each other) under an insularity-only rule
+    "sparse": (["v0.3", "v0.3-mutual", "v0.3-ins95", "v0.3-mutual-ins95"],
+               [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 20}),
+                ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 5}), ("grief_core", {}), ("grief", {}),
+                ("ring_spam_flood", {}), ("ring_ballot", {}), ("sybil", {})], False),
+    # the price lever: a lower Tier 1 multiplier against every attack priced by Tier 1
+    "tiermult": (["v0.3", "v0.3-rt2", "v0.3-rt2-t1q"],
+                 [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 20}),
+                  ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 5}), ("buyer_pen", {"world.pen_tier": 1}),
+                  ("sybil", {}), ("sybil_core", {}), ("grief_core", {}), ("buyer", {})], False),
+}
+
+
+def run_rt2(cfg: dict, out: Path, workers: int, part: str) -> None:
+    rules, attacks, both_capitals = RT2_PARTS[part]
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    r_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
+    caps = ex["capitals"] if both_capitals else ex["capitals"][:1]
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, rules) for s in ex["seeds"]]) for r in rows]
+        pd.DataFrame(h).to_csv(out / f"honest_{part}_rt2.csv", index=False)
+        jobs = [(r_cfg, s, c, seed, o) for s, o in attacks for c in caps for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / f"attacks_{part}_rt2.csv", index=False)
+    print(f"rt2/{part} done {time.time() - t0:.0f}s", flush=True)
+
+
 def run_all(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
     ex = cfg["experiments"]
@@ -477,12 +557,17 @@ def main(argv=None) -> None:
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
     ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam", "redteam2", "redteam3",
-                                        "v03"], default="all")
+                                        "v03", "rt2"], default="all")
+    ap.add_argument("--part", choices=list(RT2_PARTS), nargs="*", help="rt2 stage: parts to run (default all)")
     ap.add_argument("--strategies", nargs="*", help="redteam stage: only these strategies (smoke tests)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
     if args.quick:
         cfg["experiments"].update(seeds=[0], epochs=8, warmup_epochs=3)
+    if args.stage == "rt2":
+        for part in args.part or list(RT2_PARTS):
+            run_rt2(cfg, Path(args.out), args.workers, part)
+        return
     if args.stage == "redteam":  # not part of "all": run explicitly
         if args.strategies:
             global REDTEAM_STRATEGIES, REDTEAM_BASELINES
