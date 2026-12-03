@@ -254,9 +254,10 @@ its files are in `results/synthetic/k20/`.)
 How many paid sellers actually defect. That depends on behavior:
 
 - **For defection:** the seller is paid up front either way, and dropping the buyer from
-  the ballot costs one tap (under the envelope it can't be moved elsewhere; the rest of the
-  ballot simply weighs more). A buyer can't punish defection because he can't see it,
-  unless he controls all of the author's supporters (REDTEAM_1 C2).
+  the ballot costs one tap. Under the envelope the dropped weight can't be moved to anyone else:
+  it goes unallocated, which raises every author's share of the pool by a tiny amount
+  (REDTEAM_2 corrects an earlier version of this sentence). A buyer can't punish defection
+  because he can't see it, unless he controls all of the author's supporters (REDTEAM_1 C2).
 - **Against:** lazy sellers keep the default ballot, which includes the buyer.
   - Mitigation: the client shows the weekly ballot as "your support this week" with
     one-tap removal, and doesn't advertise the link between public likes and money.

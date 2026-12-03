@@ -69,6 +69,12 @@ class Params:
     decay_mode: str = "window"  # "window" (SPEC §3: count in the last 30 days) or "exp" (weighted count)
     decay_half_life_days: float = 20.79  # exp: 30 * ln 2, so a steady like rate gives the same count
     decay_horizon_days: float = 60.0  # exp: likes older than this are forgotten
+    # Red team 2 prototypes (REDTEAM_2.md). All default off.
+    # A person's support for an author over the ring window counts at most supporter_ratio x what all
+    # other persons gave that author (0 = off). Targets paid alts / pen-names backed by one owner.
+    supporter_ratio: float = 0.0
+    # SPEC §14.3: one voting budget per person; only the person's primary (lowest-id) account votes
+    person_single_budget: bool = False
     seed: int = 0
 
     @property
@@ -193,6 +199,9 @@ class CommonsEngine:
         ak = self.person[a] if p.person_keyed else a
         vk = self.person[v] if p.person_keyed else v
         valid = (self._tmult[self.tier[v]] > 0) & (vk != ak)
+        if p.person_single_budget and len(v):
+            primary = pd.Series(np.arange(self.N)).groupby(self.person).transform("min").to_numpy()
+            valid &= primary[v] == v
         L["valid"] = valid
         L["ak"] = ak
 
@@ -276,6 +285,8 @@ class CommonsEngine:
         L["m_pair"] = m_pair
         L["m_cluster"] = m_cluster
         w = w * m_pair * m_cluster
+        if p.supporter_ratio > 0 and len(w):
+            w = w * self._supporter_factor(H, L, v, w, e1)
         if p.author_min_tier > 0 and len(w):
             w = np.where(self.tier[a] >= p.author_min_tier, w, 0.0)
         if p.min_author_supporters > 0 and len(w):
@@ -372,6 +383,24 @@ class CommonsEngine:
         )
 
     # -- internals ---------------------------------------------------------
+    def _supporter_factor(self, H: pd.DataFrame, L: pd.DataFrame, v: np.ndarray, w: np.ndarray,
+                          e1: float) -> np.ndarray:
+        """REDTEAM_2 candidate: over the ring window (history + this epoch), one person's support for
+        an author (by person when person_keyed) counts at most supporter_ratio x the support from
+        everyone else. Returns a factor per current like."""
+        p = self.p
+        hw = H[H.valid & (H.t >= e1 - p.ring_window_days) & (H.w > 0)]
+        pk = (lambda x: self.person[np.asarray(x, dtype=np.int64)]) if p.person_keyed else \
+            (lambda x: np.asarray(x, dtype=np.int64))
+        cur = pd.DataFrame({"vp": pk(v), "ap": L.ak.to_numpy(), "w": w})
+        past = pd.DataFrame({"vp": pk(hw.voter.to_numpy()), "ap": pk(hw.author.to_numpy()), "w": hw.w.to_numpy()})
+        own = pd.concat([past, cur], ignore_index=True).groupby(["vp", "ap"]).w.sum()
+        tot = own.groupby(level=1).sum()
+        o = own.reindex(pd.MultiIndex.from_arrays([cur.vp, cur.ap])).to_numpy()
+        t = tot.reindex(cur.ap).to_numpy()
+        f = np.divide(p.supporter_ratio * (t - o), o, out=np.ones(len(cur)), where=o > 0)
+        return np.clip(f, 0.0, 1.0)
+
     def _apply_ballots(self, v: np.ndarray, a: np.ndarray, w: np.ndarray, B: np.ndarray,
                        ballots: pd.DataFrame) -> np.ndarray:
         """PRIVATE_ALLOCATION.md rules 1-3 for voters who edit their ballot: support only for
