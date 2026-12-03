@@ -1,0 +1,81 @@
+{
+ "window_epochs": [
+  8,
+  12
+ ],
+ "nodes": 5577,
+ "edges": 371840,
+ "runs": 10,
+ "louvain_full": {
+  "flagged_members_per_run": [
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145
+  ],
+  "jaccard_vs_run0_min": 1.0,
+  "jaccard_vs_run0_mean": 1.0,
+  "flagged_in_every_run": 145,
+  "flagged_in_any_run": 145
+ },
+ "louvain_core": {
+  "flagged_members_per_run": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "jaccard_vs_run0_min": 1.0,
+  "jaccard_vs_run0_mean": 1.0,
+  "flagged_in_every_run": 0,
+  "flagged_in_any_run": 0
+ },
+ "leiden_full": {
+  "flagged_members_per_run": [
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145,
+   145
+  ],
+  "jaccard_vs_run0_min": 1.0,
+  "jaccard_vs_run0_mean": 1.0,
+  "flagged_in_every_run": 145,
+  "flagged_in_any_run": 145
+ },
+ "leiden_core": {
+  "flagged_members_per_run": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "jaccard_vs_run0_min": 1.0,
+  "jaccard_vs_run0_mean": 1.0,
+  "flagged_in_every_run": 0,
+  "flagged_in_any_run": 0
+ }
+}

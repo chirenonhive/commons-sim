@@ -229,13 +229,15 @@ def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
       top1:K  every post of the top-1% authors of `base_tag` goes to one of K pen-names (post % K);
               the owner keeps voting, readers' likes now spread over K authors (less pair decay).
       self:K  every post its author self-liked in the window goes to one of K alts of that author,
-              so the self-like counts (Tier 0 authors can receive pool income, SPEC §1)."""
+              so the self-like counts (Tier 0 authors can receive pool income, SPEC §1).
+      selfpaid:K  as self:K, but each alt is a separate paid-for Tier 1 person (REDTEAM_2: the
+              attack that sets the Tier 1 price bar under v0.3)."""
     if mode == "top1":
         pa = pd.read_parquet(Path("results/hive") / base_tag / "per_account.parquet")
         pa = pa[pa.author_income > 0].sort_values("author_income", ascending=False)
         owners_all = pa.id.to_numpy()[: max(1, int(round(0.01 * len(pa))))]
         sel = posts.author.isin(owners_all).to_numpy()
-    elif mode == "self":
+    elif mode in ("self", "selfpaid"):
         con = duckdb.connect()
         lk = f"read_parquet('{(PREP / 'likes').as_posix()}/*/*.parquet')"
         pp = f"read_parquet('{(PREP / 'posts.parquet').as_posix()}')"
@@ -277,9 +279,10 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         if mode == "top1":  # isolate the pen-name effect: the owner's likes on their own pen-names stay void
             drop_self = orig
     n_extra = len(owner)
+    paid = bool(split) and split.startswith("selfpaid")  # alts are separate, paid-for Tier 1 persons
     n_tot = n_acc + (2 if inject else 0) + n_extra
     engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
-    if n_extra:  # pen-names / alts belong to their owner's person (used when person_keyed)
+    if n_extra and not paid:  # pen-names / alts belong to their owner's person (used when person_keyed)
         engine.set_person(np.concatenate([np.arange(n_tot - n_extra), owner]).astype(np.int64))
     author_inc = np.zeros(n_tot)
     disc_inc = np.zeros(n_tot)
@@ -300,8 +303,11 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
         stake = hp[month].to_numpy()
         if inject:
             tiers, stake = np.append(tiers, [2, 2]), np.append(stake, [0.0, 0.0])
-        if n_extra:  # pen-names / alts: no stake; Tier 0 unless bound to their owner's person
-            extra_t = tiers[owner] if params.person_keyed else np.zeros(n_extra, dtype=int)
+        if n_extra:  # pen-names / alts: no stake; Tier 0 unless bound to their owner's person or paid for
+            if paid:
+                extra_t = np.ones(n_extra, dtype=int)
+            else:
+                extra_t = tiers[owner] if params.person_keyed else np.zeros(n_extra, dtype=int)
             tiers, stake = np.append(tiers, extra_t), np.append(stake, np.zeros(n_extra))
         engine.set_stake(stake)
         engine.set_tier(tiers)
@@ -352,7 +358,8 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
     names = acc.name.tolist() + (list(INJECTED) if inject else []) + [f"__split{i}" for i in range(n_extra)]
     owners = np.concatenate([np.arange(n_acc + (2 if inject else 0)), owner]).astype(np.int64)
     pd.DataFrame({"id": np.arange(n_tot), "name": names, "owner": owners, "author_income": author_inc / n_epochs,
-                  "discovery_income": disc_inc / n_epochs}).to_parquet(out / "per_account.parquet", index=False)
+                  "discovery_income": disc_inc / n_epochs, "rep": engine.rep}).to_parquet(out / "per_account.parquet",
+                                                                                         index=False)
     (out / "params.json").write_text(json.dumps(
         {"rule": rule, "personhood": personhood, "overrides": overrides, "epochs": n_epochs, "inject": inject,
          "split": split,
@@ -390,7 +397,7 @@ def summarize(tags: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13)) -> dict:
+def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13), out_name: str = "flagged_impact.json") -> dict:
     """Re-detect the largest insular cluster in a 30-day window and compare its members'
     income with ring detection on (tag_on) and off (tag_off)."""
     import random
@@ -430,7 +437,7 @@ def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13)) -> dict:
         "pool_moved_by_ring_rules": float((on.author_income - off.author_income).abs().sum() / 2),
     }
     res["cluster_income_change_pct"] = 100 * (res["income_on"] / res["income_off"] - 1) if res["income_off"] else None
-    (Path("results/hive") / "flagged_impact.json").write_text(json.dumps(res, indent=1), newline="\n")
+    (Path("results/hive") / out_name).write_text(json.dumps(res, indent=1), newline="\n")
     print(json.dumps(res, indent=1))
     return res
 
@@ -666,7 +673,7 @@ def main(argv=None) -> None:
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")
     r.add_argument("--tag")
     r.add_argument("--epochs", type=int)
-    r.add_argument("--split", help="author splitting (REDTEAM_1.md): top1:K or self:K")
+    r.add_argument("--split", help="author splitting (REDTEAM_1.md): top1:K, self:K or selfpaid:K")
     s = sub.add_parser("summary")
     s.add_argument("tags", nargs="*")
     ss = sub.add_parser("splitsum")
@@ -680,6 +687,7 @@ def main(argv=None) -> None:
     f = sub.add_parser("flagged")
     f.add_argument("--on", default="v0.1_heuristic")
     f.add_argument("--off", default="v0.1_heuristic_noring")
+    f.add_argument("--out", default="flagged_impact.json")
     dt = sub.add_parser("detect")
     dt.add_argument("tag", nargs="?", default="buy_flag")
     args = ap.parse_args(argv)
@@ -696,7 +704,7 @@ def main(argv=None) -> None:
         detect(args.tag)
         return
     if args.cmd == "flagged":
-        flagged_impact(args.on, args.off)
+        flagged_impact(args.on, args.off, out_name=args.out)
         return
     if args.cmd == "prepare":
         prepare()

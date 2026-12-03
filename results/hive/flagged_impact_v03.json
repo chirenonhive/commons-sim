@@ -1,0 +1,8 @@
+{
+ "cluster_size": 259,
+ "insularity": 0.9787384312052146,
+ "income_on": 0.011138472064169144,
+ "income_off": 0.02292583124126797,
+ "pool_moved_by_ring_rules": 0.03172027375818917,
+ "cluster_income_change_pct": -51.41518775502815
+}

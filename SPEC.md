@@ -228,6 +228,8 @@ reputation if caught).
 
 ## 10. Phase 0 exit gate (as interpreted here)
 
+For v0.3 these gates are replaced by §14.1 (REDTEAM_1 M5 showed all four can be gamed).
+
 1. **Concentration.** Replaying 12 months of real Hive likes under v0.1, the top 1% of
    authors (by income, among authors who received at least one vote in the window) receive
    under 15% of the author pool. The same statistic is computed for Hive's actual payouts
@@ -336,3 +338,98 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
 7. **Fallback:** held pay, never public ballots. Retry at E+1, emergency committee rotation and a
    private re-cast of the held epoch at E+2, and at E+4 the pool is spread over the next 4 epochs
    (PRIVATE_ALLOCATION.md, tally committee).
+
+## 14. v0.3 spec freeze (red team 2)
+
+Normative answers to the gaps in REDTEAM_1 M6 (items 4–9) and M5, so that two implementers
+compute the same payout. Items 1–3 of M6 were settled by §13 (persons earn; the envelope makes
+self-support zero, because a self-like's default weight is 0; the envelope is the per-author
+bound). Where the simulator can check a rule, the check is named. Details and measurements:
+[REDTEAM_2.md](REDTEAM_2.md).
+
+1. **Order of operations for one epoch** (defines D_v and d(v, a); M6.4). For each voter v:
+   1. valid likes this epoch: first like by v on each post ever (§13.5), voter Tier ≥ 1 at the
+      epoch's tier (item 3), voter and author not the same person;
+   2. raw weight per like: δ^n · age factor (§3), n counted per (voter, author *person*) over
+      the last 30 days;
+   3. budget normalization (§4), then the per-author cap per (voter, author person);
+      **d(v, a)** is the result summed per author, and **D_v = Σ_a d(v, a)**;
+   4. the private ballot: b(v, a) ≤ d(v, a) (envelope); voters who sent no ballot message keep
+      b = d (item 4);
+   5. the K = 50 cut: v's 50 authors with the largest b(v, a) (ties: lower account id first);
+   6. reciprocity discount (§5a) and cluster multiplier (§5b, split membership, §13.4);
+   7. author eligibility: authors whose person is below Tier 1 at the epoch's tier get 0.
+   The pool is split in proportion to the resulting weights. The simulator follows exactly this
+   order (`CommonsEngine.run_epoch`).
+2. **Stake S_v (M6.5)** is the **minimum bonded stake the account held at any block of the
+   epoch**. Stake that is unbonding counts as zero. Sampling stake at each like instead would let one
+   stake be moved between accounts during the epoch and counted once per account.
+   Measured (`--stage rt2 --part spec`, 20 sybils, seeds 0–2): with per-like sampling a 10,000 COM
+   stake hopped between the sybils counts as 10,000 for each, which doubles the v0.1 farm's gain
+   (+8.0% → +15.9%; break-even 3.4 → 6.7 COM) and moves the v0.3 farm from +2.4% to +2.7%
+   (1.3 → 1.5 COM). At 200,000 COM it changes nothing, because each sybil already sits at the 4×
+   stake cap. The 4× cap is what limits the hop; the minimum-over-epoch rule removes it.
+3. **Tier and person binding (M6.6).** The tier used for an epoch, for voters and for authors,
+   is the *lower* of the account's tier at the epoch's first and last block: an upgrade counts
+   from the next epoch, a revocation (for example a sybil ruling) removes the whole epoch.
+   Binding an account to a person is permanent; an account can't be moved to another person
+   (that would reset pair decay and the per-author cap). If two persons are found to be one,
+   they are merged and their pair-decay histories are merged from then on.
+   **One voting budget per person:** only the person's primary account votes with weight; other
+   accounts bound to the same person (pen-names) can post and like, but their likes weigh 0.
+   Without this, each bound pen-name would inherit the person's tier and get its own budget.
+4. **Default ballots (M6.7).** A voter's client sends a ballot message only when the voter
+   edits the ballot, at most once per epoch plus key changes, never once per like. The tally
+   takes the public default weights d(v, a) as input (they are computed from public likes,
+   stakes and tiers, and committed on chain at epoch close) and uses them for every
+   registered voter without a valid ballot message. The circuit's work is then one check per
+   ballot entry, b ≤ d, plus one pass over the default table (~220,000 entries a week at K = 50).
+5. **Poll registration (M6.8).** Joining is not anonymous: a voter's first ballot key is
+   registered by a message signed with the account key, so the circuit knows which public
+   likes and d(v, ·) belong to the key. Receipt-freeness comes from secret key changes (MACI),
+   not from hiding who joined. The committee can link ballots to accounts if 6 of 9 collude; that
+   is already stated in PRIVATE_ALLOCATION.md.
+6. **Posts, edits and reposts (M6.9).** A post's identity is its on-chain id and its `created`
+   time never changes; an edit keeps both. A repost is a new post with a new id and the current
+   time; pair decay per (voter, author person) still applies, so reposting old content doesn't
+   bypass decay (REDTEAM_1 I1: post-age abuse gained nothing). "First like only" is per post id,
+   forever (§13.5).
+7. **Time and rounding.** Like and ballot times are block times. The epoch is the half-open
+   block-time interval [e·7 days, (e+1)·7 days). Ballot messages for an epoch are accepted until its
+   last block. Weights and payouts are computed in fixed point with 18 decimals, rounding down;
+   the remainder of the pool goes to the next epoch's pool.
+8. **Clustering (REDTEAM_1 L4).** Community detection must be specified as an exact algorithm, not a name, because the
+   chain's implementation (Go, in x/rewards) will not be igraph. Measured on the real like graph
+   (`hive_replay louvain`, 4 windows, 10 runs each with a different seed and node order): the large
+   flagged sets are stable (Jaccard ≥ 0.968 for Louvain, ≥ 0.898 for Leiden), but the small v0.3
+   cores are not: in the last window Louvain flags 6 core members in every run, yet a *different*
+   6 in some runs (Jaccard 0.0). Two validators with different seeds would pay differently. Rule:
+   - Louvain (multilevel modularity) with a fixed visiting order (ascending account id), ties
+     broken toward the lower community id, no randomness; levels repeat until modularity gains
+     less than 1e-7;
+   - the spec ships test vectors (graph in, partition out) that every implementation must
+     reproduce exactly, including the Phase 0 simulator, which must switch from seeded igraph
+     to this deterministic variant before its results are used as reference;
+   - a cluster is flagged only if it passes the §5b test in the deterministic partition; there is
+     no second run.
+
+### 14.1 Exit gates (replaces §10 for v0.3; M5)
+
+1. **Concentration, per person.** On the 12-month Hive replay the top 1% of *persons* receive
+   under 15% of the author pool. Hive has no personhood, so the replay reports the per-account
+   figure and the pen-name split test (`--split top1:5`): the owners' share must not rise by
+   more than 1 percentage point when top authors split into pen-names (v0.3: +0.2).
+2. **Farming, as attacker gain against its honest twin.** Every attack in the battery
+   (`--stage v03`, `--stage rt2`) has a break-even cost per extra account and year below the Tier 1
+   price Phase 1 commits to (~22 COM, §13.1), and every attack that needs no extra accounts
+   gains under 5% over its twin. Literal comparisons against reference accounts are no longer
+   a gate (an attacker with weaker content looks like a loser and passes).
+3. **False positives, synthetic and real.** Synthetic: honest accounts lose under 5% of their
+   income to ring detection, the niche community under 20%. Real data: the replay reports the
+   pool share moved by ring rules and every flagged cluster above 20 members. Phase 0 can't label
+   real clusters, so this is a report, not a pass/fail; Phase 2 jury rulings provide the labels
+   and turn it into a gate (flagged clusters a jury clears must hold under 1% of the pool).
+4. **Flagged share is not a success metric.** The Phase 3 target "under 5% of the pool flagged
+   as farming" is replaced by re-running the attack battery on each release. A falling flagged
+   share can mean better evasion (REDTEAM_1 M3, C1).
+5. **Reproducible.** One command per result; same config and seed give the same output.

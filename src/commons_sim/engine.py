@@ -75,6 +75,8 @@ class Params:
     supporter_ratio: float = 0.0
     # SPEC §14.3: one voting budget per person; only the person's primary (lowest-id) account votes
     person_single_budget: bool = False
+    # REDTEAM_2 (camouflaged rings): a second detection pass on the graph of reciprocated likes only
+    ring_mutual_pass: bool = False
     seed: int = 0
 
     @property
@@ -567,6 +569,32 @@ class CommonsEngine:
         ig.set_random_number_generator(random.Random(p.seed))
         part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
         comms = [set(nodes[c].tolist()) for c in part]
+        m, flagged = self._level_multipliers(comms, win, v, a)
+        if p.ring_mutual_pass:
+            # second pass on reciprocated pairs only: one-way likes (into a real community, or by
+            # griefers) can't merge a ring into others or pull an honest group over the thresholds
+            rev = directed.reindex(pd.MultiIndex.from_arrays([directed.index.get_level_values(1),
+                                                               directed.index.get_level_values(0)]))
+            mutual = directed[(rev.fillna(0).to_numpy() > 0)]
+            mu = mutual.copy()
+            mu.index = pd.MultiIndex.from_arrays(
+                [np.minimum(mutual.index.get_level_values(0), mutual.index.get_level_values(1)),
+                 np.maximum(mutual.index.get_level_values(0), mutual.index.get_level_values(1))])
+            mu = mu.groupby(level=[0, 1]).sum()
+            mu = mu[mu >= p.ring_min_edge_likes]
+            if len(mu):
+                mn = np.unique(np.concatenate([mu.index.get_level_values(0), mu.index.get_level_values(1)]))
+                g2 = ig.Graph(n=len(mn), edges=list(zip(np.searchsorted(mn, mu.index.get_level_values(0)).tolist(),
+                                                        np.searchsorted(mn, mu.index.get_level_values(1)).tolist())))
+                ig.set_random_number_generator(random.Random(p.seed))
+                part2 = g2.community_multilevel(weights=mu.to_numpy(dtype=float).tolist())
+                m2, fl2 = self._flag_clusters([set(mn[c].tolist()) for c in part2], win, v, a, cov_mode="liked")
+                m = np.minimum(m, m2)
+                flagged += [{**f, "mutual_pass": True} for f in fl2]
+        return m, flagged
+
+    def _level_multipliers(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
+        p = self.p
         mode = "two_way" if p.ring_two_way else p.ring_member_mode
         if mode == "spec":
             return self._flag_clusters(comms, win, v, a)
@@ -586,9 +614,10 @@ class CommonsEngine:
         core_ids = {f["cluster"] for f in fl_core}
         return m, fl_core + [{**f, "likers_only": True} for f in fl_full if f["cluster"] not in core_ids]
 
-    def _flag_clusters(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
+    def _flag_clusters(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray, cov_mode: str | None = None):
         """SPEC §5b insularity/coverage test on the given communities; multipliers for likes (v, a)."""
         p = self.p
+        cov_mode = cov_mode or p.ring_cov_mode
         m = np.ones(len(v))
         comm_of = {}
         for ci, c in enumerate(comms):
@@ -605,7 +634,7 @@ class CommonsEngine:
         rp = self.recent_posts
         rp = rp[rp.author.isin(comm_of.keys())]
         internal_recent = internal[internal.post.isin(rp.post)]
-        if p.ring_cov_mode == "liked":  # posts nobody inside liked can't dilute coverage
+        if cov_mode == "liked":  # posts nobody inside liked can't dilute coverage
             rp = rp[rp.post.isin(internal_recent.post)]
         posts_per_c = rp.assign(c=rp.author.map(comm_of)).groupby("c").size()
         cov_num = internal_recent.drop_duplicates(["voter", "post"]).groupby("c").size()

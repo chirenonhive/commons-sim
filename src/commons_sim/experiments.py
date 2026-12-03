@@ -80,6 +80,9 @@ FIX_RULES = {
     "v0.3-sup3": ("v0.3", {"supporter_ratio": 3.0}),  # ... more than 3x all others
     "v0.3-covliked": ("v0.3", {"ring_cov_mode": "liked"}),
     "v0.3-rep115": ("v0.3", {"rep_max": 1.15}),
+    "v0.3-mutual": ("v0.3", {"ring_mutual_pass": True}),  # second ring pass on reciprocated likes only
+    # the red team 2 package that held up: reciprocal ring pass, one voting budget per person
+    "v0.3-rt2": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True}),
 }
 
 
@@ -465,6 +468,15 @@ RT2_PARTS = {
                [("sybil_core", {}), ("grief_core", {}), ("grief", {}), ("ring_burst", {"world.burst_period": 8}),
                 ("ring_burst", {"world.burst_period": 12}), ("sybil", {"world.sybil_stake_mode": "shared"}),
                 ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 2})], True),
+    # step 2 follow-up: the worst case of paid alts that also spend their own budgets on each other
+    "tierbar": (["v0.3", "v0.3-covliked"],
+                [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": k}) for k in (5, 10, 20)], False),
+    # the candidate package against every attack in the v0.3 battery (one capital; all seeds)
+    "candidate": (["v0.3", "v0.3-rt2"], [(s, {}) for s in V03_STRATEGIES], False),
+    # the camouflaged ring (grief_core) and its neighbours under the two coverage fixes
+    "mutual": (["v0.3", "v0.3-covliked", "v0.3-mutual"],
+               [("grief_core", {}), ("grief", {}), ("ring_spam_flood", {}), ("ring_spam", {}), ("ring", {}),
+                ("ring_camo", {}), ("sybil", {}), ("sybil_core", {}), ("ring", {"world.n_ring": 2})], True),
 }
 
 
