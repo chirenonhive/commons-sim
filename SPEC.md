@@ -310,8 +310,7 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    pool income. Residual: pen-names or alts that *are* paid-for persons still work (break-even
    23–24 COM per account per year at δ = 0.8; 21.5 for paid alts and 8.2 for paid pen-names at
    δ = 0.6, REDTEAM_1 "After the decisions"). **Decided:** Phase 1 must price Tier 1 above
-   ~22 COM per account per year. *Red team 2 (H1): paid alts that spend their whole budget liking
-   each other break even at ~84 COM and are never flagged; this bar needs revisiting.*
+   ~22 COM per account per year. *Superseded by §15.3: ~84 COM (red team 2, H1).*
 2. **Gate 1 is measured per person**, not per account (pen-names moved the per-account top-1%
    from 18.7% to 13.1% while owners' real share doubled).
 3. **Private ballots: envelope** (PRIVATE_ALLOCATION.md rule 3, `ballot_envelope`).
@@ -417,14 +416,15 @@ bound). Where the simulator can check a rule, the check is named. Details and me
 ### 14.1 Exit gates (replaces §10 for v0.3; M5)
 
 1. **Concentration, per person.** On the 12-month Hive replay the top 1% of *persons* receive
-   under 15% of the author pool. Hive has no personhood, so the replay reports the per-account
+   under 17% of the author pool, and under half of Hive's own figure on the same data (34.5%
+   without pool-routing accounts). *Was 15%; restated after red team 2 (§15.4): no lever tested
+   reached 15% without a large honest cost.* Hive has no personhood, so the replay reports the per-account
    figure and the pen-name split test (`--split top1:5`): the owners' share must not rise by
    more than 1 percentage point when top authors split into pen-names (v0.3: +0.2).
 2. **Farming, as attacker gain against its honest twin.** Every attack in the battery
    (`--stage v03`, `--stage rt2`) has a break-even cost per extra account and year below the Tier 1
-   price Phase 1 commits to, and every attack that needs no extra accounts gains under 5% over its
-   twin. §13.1 put that price at ~22 COM; paid persons that like each other raise it to ~84 COM
-   (REDTEAM_2 H1). Literal comparisons against reference accounts are no longer
+   price Phase 1 commits to (~84 COM a year, §15.3), and every attack that needs no extra accounts
+   gains under 5% over its twin. Literal comparisons against reference accounts are no longer
    a gate (an attacker with weaker content looks like a loser and passes).
 3. **False positives, synthetic and real.** Synthetic: honest accounts lose under 5% of their
    income to ring detection, the niche community under 20%. Real data: the replay reports the
@@ -435,3 +435,41 @@ bound). Where the simulator can check a rule, the check is named. Details and me
    as farming" is replaced by re-running the attack battery on each release. A falling flagged
    share can mean better evasion (REDTEAM_1 M3, C1).
 5. **Reproducible.** One command per result; same config and seed give the same output.
+
+## 15. v0.4 amendments (after red team 2)
+
+Rule `v0.4` = v0.3 plus the decisions below (`configs/default.toml` `[engine] v04`,
+`--rule v0.4` in both the synthetic harness and the replay). Measurements: REDTEAM_2.md, where the
+package was measured as `v0.3-rt2` (identical parameters, checked by
+`test_v04_is_the_measured_candidate_package`).
+
+1. **Reciprocal ring pass** (`ring_mutual_pass`; REDTEAM_2 H2). After §5b, ring detection runs a
+   second time on a graph built from *reciprocated* likes only: an edge {v, a} exists when v liked a
+   and a liked v in the window, weighted by the likes in both directions, kept if the weight is at
+   least `ring_min_edge_likes`. It is partitioned with the same algorithm (§14 item 8) and tested with
+   the same thresholds, except that coverage counts only member posts that received a like from
+   inside the cluster (posts nobody inside liked can't dilute it). Membership is split as in §13.4.
+   Each like gets the lower of its two multipliers. One-way likes can neither merge a ring into a
+   real community nor pull an honest community over the thresholds.
+   Measured: a ring hidden inside a real community −77% (13.0 → 2.9 COM/week at 10,000 COM);
+   flooding rings (REDTEAM_1 M3) flagged in 6.3 of 8 epochs; no attack in the battery gains more;
+   honest cost 0 in the synthetic world; real data: 3 of 13,922 authors lose more than 10%, 0.001%
+   of the pool moves, top-1% unchanged (16.85%).
+2. **One voting budget per person** (`person_single_budget`; §14 item 3, REDTEAM_2 M1) is now part
+   of the rule, not only of the spec text.
+3. **Tier 1 price bar: ~84 COM per account per year** (replaces ~22, §13.1). Set by paid Tier 1 alts
+   that spend their whole budget liking each other sparsely (REDTEAM_2 H1), which no detection rule
+   tested catches without hitting honest communities. Phase 1 requirement: Tier 1 vouching has a
+   per-voucher limit and a bond per vouch slashed on a proven sybil, sized with the cost model
+   (`python -m commons_sim.personhood`) from the measured Tier 2 cost and detection rate
+   (TESTING_PLAN.md §2). Tier 1's reward multiplier stays 0.5 (0.25 only lowers the bar to ~58 COM
+   and costs 2.6% of honest accounts more than 10%).
+4. **Gate 1 restated** (§14.1 item 1): under 17% and under half of Hive's. v0.4 per account:
+   16.85%, a 0.15-point margin; δ = 0.5 (16.26%) is the measured fallback if the per-person
+   figure comes out higher.
+5. **Reputation cap stays at 1.5** (REDTEAM_2 L3: a cap at 1.15 would bind 3.2% of earning
+   authors on real data, 1.3 would bind 1.0%, against a Low-impact attack).
+
+Still open after v0.4 (REDTEAM_2): gate 2 is not met by burst rings (+10.8% every 5 weeks) and
+like-buying from real humans (+292%, answered by seller defection, TESTING_PLAN.md §1); everything
+"priced by Tier 1" depends on Phase 1 actually reaching item 3's price.

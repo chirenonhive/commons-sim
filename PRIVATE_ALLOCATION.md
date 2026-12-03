@@ -275,7 +275,7 @@ us" contest with real people and see how much buyers actually get.
 | Default ballot | Automatic from likes | Client UI that makes changing support one tap |
 | Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
 | Envelope (rule 3) | b(v, a) ≤ d(v, a) | Circuit checks each entry against the voter's public default weights |
-| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~22 COM a year (decided: binding case is paid alts, 21.5) |
+| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~84 COM a year (v0.4; binding case: paid alts that like each other, REDTEAM_2 H1) |
 | Committee stall | Hold the pool; retry at E+1, emergency rotation and private re-cast at E+2; at E+4 spread the pool over the next 4 epochs | Key generation and re-cast within one epoch; slashing that can tell fault from DoS |
 
 ## Reproduce

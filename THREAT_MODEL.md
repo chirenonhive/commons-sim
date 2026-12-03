@@ -67,29 +67,29 @@ rule `v0.3` (SPEC.md §13, δ = 0.6). Status changes against the tables above, s
 | — | Committee stall forcing a public v0.1 tally | **Closed by design**: pay is held, never tallied from public ballots; retry, then emergency rotation and private re-cast, then the pool is spread over 4 epochs at E+4. Residual: a permanent stall plus a failed rotation costs one epoch's authors their pay (griefing, no gain) |
 
 New assumption **A4 (persons):** v0.3's defenses against pen-names, alts, sybils and receipts all
-reduce to the price of Tier 1. Decided bar: more than ~22 COM per account per year (set by paid
-alts; it was ~7 for sybil farms under v0.1). Red team 2 raised it: paid alts that like each other
-break even at ~84 COM, and the whitepaper's Tier 1 (no vouch limit) costs about nothing at the
-margin. See below.
+reduce to the price of Tier 1. Decided bar (v0.4, SPEC §15.3): more than ~84 COM per account per
+year, set by paid alts that like each other (red team 2; it was ~22 after red team 1 and ~7 for
+sybil farms under v0.1). The whitepaper's Tier 1 (no vouch limit) costs about nothing at the
+margin, so Phase 1 needs a vouch limit and bond. See below.
 
 Honest cost of v0.3 (δ = 0.6): Tier 0 authors earn no pool income (15% of honest synthetic
 accounts); niche community −4.5% against v0.1; on real data top-1% 16.8% (gate 15%), and 8.8% of
 authors lose more than 10% against δ = 0.8, mostly top earners with loyal repeat likers.
 
-## Red team 2 (attacks on v0.3)
+## Red team 2 (attacks on v0.3) and v0.4
 
 Details: [REDTEAM_2.md](REDTEAM_2.md). Synthetic gain over the honest twin at 10,000 COM unless noted.
 
 | Attack | v0.3 status |
 | --- | --- |
 | Sparse ring of paid persons (each alt likes a few other alts, no reciprocal pairs) | **Open, priced**: never flagged; break-even 84 COM per alt per year. Detection fixes tried (insularity-only, supporter ratio) fail or hit honest communities |
-| Ring hidden inside a real community (one-way likes into it) | **Reduced** by the reciprocal ring pass (`v0.3-rt2`, not yet adopted): 13.0 → 2.9 COM/week, honest community untouched |
+| Ring hidden inside a real community (one-way likes into it) | **Reduced** by the reciprocal ring pass adopted in **v0.4**: 13.0 → 2.9 COM/week, honest community untouched |
 | Tier 1 with unlimited vouches per voucher | **Open (analytical)**: marginal price about zero; Phase 1 needs a vouch limit and bond (TESTING_PLAN.md §2) |
-| Pen-names each voting with the person's budget | **Closed in spec** (§14 item 3, one voting budget per person) |
+| Pen-names each voting with the person's budget | **Closed** in v0.4 (one voting budget per person, §14 item 3) |
 | Seed-dependent flagging of small clusters | **Closed in spec** (§14 item 8, deterministic algorithm); the simulator still uses seeded igraph |
 | Stake hopped between accounts within an epoch | **Closed in spec** (§14 item 2, minimum stake over the epoch) |
 | Sybils that post and are liked by the main account | **Priced**: +3.1%, 11.9–12.2 COM per sybil per year |
-| Concentration gate 15% | **Not met**: δ = 0.5 gives 16.3%; the per-author cap doesn't bind |
+| Concentration gate | **Restated** in v0.4 as under 17% and under half of Hive's (15% wasn't reachable; δ = 0.5 gives 16.3%, the per-author cap doesn't bind). v0.4: 16.85% per account |
 
 ## What would change the verdict
 

@@ -60,6 +60,8 @@ def make_engine(rule: str, accounts: pd.DataFrame, eng: dict):
         return make_engine(base, accounts, {**eng, **ov, "_ovr": {**ov, **eng.get("_ovr", {})}})
     if rule == "v0.3":  # v0.2 plus the fixes adopted after red team 1 (configs/default.toml [engine.v03])
         return make_engine("v0.2", accounts, {**eng, **eng.get("v03", {}), **eng.get("_ovr", {})})
+    if rule == "v0.4":  # v0.3 plus the fixes adopted after red team 2 (configs/default.toml [engine.v04])
+        return make_engine("v0.3", accounts, {**eng, "_ovr": {**eng.get("v04", {}), **eng.get("_ovr", {})}})
     raise ValueError(rule)
 
 

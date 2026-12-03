@@ -30,6 +30,16 @@ def test_job_overrides_reach_v03_keys():
     assert make_engine("v0.3", ACC1, eng).p.delta == 0.6
 
 
+def test_v04_is_the_measured_candidate_package():
+    eng = load_config("configs/default.toml")["engine"]
+    p4, cand = make_engine("v0.4", ACC1, eng).p, make_engine("v0.3-rt2", ACC1, eng).p
+    assert p4 == cand  # v0.4's published results are the v0.3-rt2 measurements
+    assert p4.ring_mutual_pass and p4.person_single_budget and p4.ballot_envelope and p4.delta == 0.6
+    assert make_engine("v0.4", ACC1, {**eng, "_ovr": {"delta": 0.5}}).p.delta == 0.5
+    p3 = make_engine("v0.3", ACC1, eng).p  # v0.3 doesn't move
+    assert not p3.ring_mutual_pass and not p3.person_single_budget
+
+
 def test_fix_rules_on_top_of_v03_keep_the_v03_package():
     eng = load_config("configs/default.toml")["engine"]
     for rule, (base, ov) in FIX_RULES.items():

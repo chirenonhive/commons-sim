@@ -257,10 +257,11 @@ def split_authors(posts: pd.DataFrame, n_acc: int, mode: str, k: int,
 def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | None = None,
         inject: bool = False, split: str | None = None) -> Path:
     cfg = load_config("configs/default.toml")
-    v03 = cfg["engine"].get("v03", {}) if rule == "v0.3" else {}
-    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **v03, **overrides,
+    v03 = cfg["engine"].get("v03", {}) if rule in ("v0.3", "v0.4") else {}
+    v04 = cfg["engine"].get("v04", {}) if rule == "v0.4" else {}
+    eng = {**cfg["engine"], **cfg.get("hive_replay", {}).get("engine", {}), **v03, **v04, **overrides,
            "variant": "whitepaper" if rule == "whitepaper" else "v0.1"}
-    if rule in ("v0.2", "v0.3"):  # private ballots: at most K authors per voter per epoch
+    if rule in ("v0.2", "v0.3", "v0.4"):  # private ballots: at most K authors per voter per epoch
         eng["ballot_max_authors"] = overrides.get("ballot_max_authors", eng.get("v02_ballot_max_authors", 20))
     params = Params.from_dict(eng)
     acc = pd.read_parquet(PREP / "accounts.parquet").sort_values("id").reset_index(drop=True)
@@ -667,7 +668,7 @@ def main(argv=None) -> None:
     sub.add_parser("prepare")
     sub.add_parser("baseline")
     r = sub.add_parser("run")
-    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "v0.3", "whitepaper"])
+    r.add_argument("--rule", default="v0.1", choices=["v0.1", "v0.2", "v0.3", "v0.4", "whitepaper"])
     r.add_argument("--inject", action="store_true", help="add two like-buying accounts (see inject_buyers)")
     r.add_argument("--personhood", default="heuristic", choices=["heuristic", "all_human"])
     r.add_argument("--set", nargs="*", default=[], help="engine overrides, key=value")

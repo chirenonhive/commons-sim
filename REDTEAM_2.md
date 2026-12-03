@@ -34,7 +34,7 @@ one to the last digit).
 | I3 | Info | The per-author cap never binds at δ ≤ 0.8 | One voter's weight on one author ≤ B/(20(1−δ)) = 12.5% of B at δ = 0.6 | Spec note |
 | I4 | Info | Correction: under the envelope a dropped author's weight is unallocated, not moved | PRIVATE_ALLOCATION.md said "the rest of the ballot simply weighs more" | Corrected |
 
-Candidate package: **`v0.3-rt2`** = v0.3 + reciprocal ring pass + one voting budget per person (off by default). Against the whole v0.3 battery no attack gains more; H2 −77%; flooding rings now flagged; honest cost zero in the synthetic world and 3 authors (0.02%) losing more than 10% on real data.
+Candidate package: **`v0.3-rt2`** = v0.3 + reciprocal ring pass + one voting budget per person, **adopted as rule v0.4** (see the end). Against the whole v0.3 battery no attack gains more; H2 −77%; flooding rings now flagged; honest cost zero in the synthetic world and 3 authors (0.02%) losing more than 10% on real data.
 
 ## Reproduce everything
 
@@ -50,11 +50,11 @@ uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic 
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set enable_clusters=false pair_discount=0.0 --tag rt2_v03_noring
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --split selfpaid:3 --tag rt2_v03_selfpaid3
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --tag rt2_v03_rep   # v0.3 re-run: determinism check, reputation (L3)
-uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ring_mutual_pass=true person_single_budget=true --tag rt2_v03rt2_final
+uv run python -m commons_sim.hive_replay run --rule v0.4 --personhood heuristic --tag v0.4_heuristic
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ring_mutual_pass=true ring_insularity_alone=0.95 person_single_budget=true --tag rt2_v03_mutins95
 uv run python -m commons_sim.hive_replay splitsum rt2_v03_selfpaid3 --base v0.3_heuristic
 uv run python -m commons_sim.hive_replay flagged --on v0.3_heuristic --off rt2_v03_noring --out flagged_impact_v03.json
-uv run python -m commons_sim.hive_replay flagged --on rt2_v03rt2_final --off rt2_v03_noring --out flagged_impact_v03rt2.json
+uv run python -m commons_sim.hive_replay flagged --on v0.4_heuristic --off rt2_v03_noring --out flagged_impact_v04.json
 uv run python -m commons_sim.hive_replay louvain --last-epoch 51 --runs 10                       # also 12, 25, 38
 uv run python -m commons_sim.insularity_scan
 ```
@@ -129,7 +129,7 @@ account per year at 10k, ~22 at 200k, scaled from the v0.3 figures); honest comm
 (REDTEAM_1 M3) now flagged in 6.3 of 8 epochs. Honest cost: synthetic 0.0 on every metric; real data,
 3 authors out of 13,922 (0.02%) lose more than 10%, 0.001% of the pool moves, top-1% unchanged at
 16.85%; flagged clusters per epoch 1.63 → 2.52 (members 175 → 184); the 259-account auto-vote
-community still loses 51% (`rt2_v03rt2_final`).
+community still loses 51% (`v0.4_heuristic`).
 
 Coverage over liked posts in the *main* pass also cuts the hidden ring, but only by flagging the
 honest community with it (−51%): that reopens griefing (I2).
@@ -307,7 +307,7 @@ corrected. It also means a "support window" fix for REDTEAM_1 M4 can't work: the
 7. **Phase 1 engineering.** TESTING_PLAN.md §7 (tally circuit, collaborative proving, stall recovery,
    audit), plus the deterministic clustering of M2.
 
-## Candidate package `v0.3-rt2` (off by default)
+## Candidate package `v0.3-rt2` (adopted as v0.4)
 
 `v0.3` + `ring_mutual_pass` + `person_single_budget` (FIX_RULES in `experiments.py`).
 
@@ -316,16 +316,25 @@ corrected. It also means a "support window" fix for REDTEAM_1 M4 can't work: the
   flagged in both passes. Honest cost: 0.0 on every synthetic metric.
 - Against H2: −77% (above). Against H1: no effect (it needs a price, H3).
 - Real data: top-1% unchanged (16.85%), 3 of 13,922 authors lose more than 10%, 0.001% of the pool
-  moves (`rt2_v03rt2_final`).
+  moves (`v0.4_heuristic`).
 
-## Decisions needed
+## Decisions taken (Yan, Dec 2026): rule v0.4
 
-1. **Adopt `v0.3-rt2`** (reciprocal ring pass + one voting budget per person) as v0.4?
-2. **The Tier 1 price bar is ~84 COM a year, not ~22.** Phase 1 must either reach it (vouch limit +
-   bond, H3 table), or lower what a paid Tier 1 is worth: halving Tier 1's voting multiplier only brings the
-   bar to ~58 COM and costs 2.6% of honest accounts more than 10% of their income; not recommended.
-3. **Gate 1** (M4): accept ~16.9% (half of Hive) or keep searching for a lever.
-4. **Reputation cap** (L3): keep R ≤ 1.5, or cap at 1.3 (binds 1.0% of earning authors on real data).
+Yan took the recommendations; they are rule `v0.4` (SPEC §15, `[engine] v04`, `--rule v0.4`).
+
+1. **Adopted:** `v0.3-rt2` as v0.4, reciprocal ring pass + one voting budget per person. Its
+   results above are v0.4's results (same parameters, `test_v04_is_the_measured_candidate_package`);
+   the real-data run is `results/hive/v0.4_heuristic`.
+2. **Tier 1 price bar ~84 COM a year** (was ~22). Phase 1 requirement: vouch limit plus a bond per
+   vouch, sized from the H3 table once Tier 2 cost and detection rate are measured
+   (TESTING_PLAN.md §2). Tier 1's multiplier stays 0.5.
+3. **Gate 1 restated:** top-1% of persons under 17% and under half of Hive's (34.5% without
+   pool-routing accounts). v0.4 per account: 16.85%. If the per-person figure lands above 17%,
+   δ = 0.5 (16.26%) is the measured fallback.
+4. **Reputation cap stays at 1.5.**
+
+What stays open: gate 2 fails for burst rings (+10.8%) and like-buying from real humans (+292%,
+TESTING_PLAN.md §1); everything priced by Tier 1 holds only if Phase 1 reaches the bar.
 
 ## What I couldn't test
 
