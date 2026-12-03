@@ -53,6 +53,9 @@ def table(target: float = 22.0, tier2_costs=(5.0, 20.0, 50.0), limits=(math.inf,
 if __name__ == "__main__":
     import pandas as pd
 
-    df = pd.DataFrame(table())
-    print(df.pivot_table(index=["tier2_cost", "vouches_per_voucher"], columns="detection_rate", values="bond")
-          .round(1).to_string())
+    # 84 COM / year: break-even of paid Tier 1 alts that spend their whole budget on each other (REDTEAM_2 H1)
+    for target in (22.0, 84.0):
+        df = pd.DataFrame(table(target=target, tier2_costs=(20.0, 50.0, 150.0)))
+        print(f"bond per vouch for a Tier 1 sybil to cost {target:g} COM / year")
+        print(df.pivot_table(index=["tier2_cost", "vouches_per_voucher"], columns="detection_rate", values="bond")
+              .round(1).to_string())

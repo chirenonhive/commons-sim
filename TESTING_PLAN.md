@@ -13,7 +13,7 @@ Phases refer to the whitepaper roadmap (1 devnet, 2 incentivized testnet, 3 main
 | 1 | How many paid sellers drop the buyer from their private ballot? | Like-buying (+292%), the case for v0.2 | 2 | [1](#1-seller-defection-under-private-ballots) |
 | 2 | What does a Tier 1 / Tier 2 account cost an attacker? | Every priced attack (paid alts, pen-names, sybils) | 1–2 | [2](#2-personhood-prices) |
 | 3 | Do creators with loyal audiences stay under δ = 0.6? | δ, gate 1 | 2 | [3](#3-loyal-fans-and-δ) |
-| 4 | How many voters edit their ballots, and how? | H2, gate 1 | 2 | [4](#4-ballot-editing-behavior) |
+| 4 | How many voters edit their ballots, and how? | REDTEAM_1 H2, gate 1 | 2 | [4](#4-ballot-editing-behavior) |
 | 5 | Can users drop an author and change keys without help? | Receipt-freeness in practice | 1–2 | [5](#5-client-usability) |
 | 6 | Do juries tell farms from tight honest communities? | Gate 14.1.3, ring false positives | 2 | [6](#6-juries) |
 | 7 | Can the committee tally, prove and recover within an epoch? | Private ballots at all; the stall schedule | 1 | [7](#7-tally-committee-and-cryptography) |
@@ -66,21 +66,24 @@ claimed receipts against the ground truth the testnet operators hold in escrow u
 ## 2. Personhood prices
 
 **Question.** v0.3 holds against paid alts, pen-names and sybil farms only if one Tier 1 account
-costs an attacker more than ~22 COM a year (the break-even of the worst priced attack; sybil
-voters break even at 1.1–1.5 COM). What do Tier 1 and Tier 2 actually cost?
+costs an attacker more than the break-even of the worst priced attack. Red team 1 put that at
+~22 COM a year (paid alts); REDTEAM_2 H1 raised it to **~84 COM a year** (paid alts that spend their
+whole budget liking each other, never flagged). Sybil voters break even at 1.1–1.5 COM. What do
+Tier 1 and Tier 2 actually cost?
 
-**Finding that shapes the test (REDTEAM_2 step 2).** The whitepaper's Tier 1 rule (3 vouches
+**Finding that shapes the test (REDTEAM_2 H3).** The whitepaper's Tier 1 rule (3 vouches
 from Tier 2+, who "lose reputation") has no limit on vouches per voucher, and reputation costs
 a farm account nothing. As written, three attacker-owned Tier 2 accounts can vouch for any number
 of sybils, so the marginal Tier 1 price is about zero. The cost model
-(`python -m commons_sim.personhood`) gives the bond per vouch needed to reach 22 COM a year:
+(`python -m commons_sim.personhood`) gives the bond per vouch needed to reach 84 COM a year:
 
 | Tier 2 cost / year | Vouches per voucher | Detection 5%/yr | 10%/yr | 25%/yr | 50%/yr |
 | --- | --- | --- | --- | --- | --- |
-| any | unlimited | 146.7 | 73.3 | 29.3 | 14.7 |
-| 20 COM | 10 | 106.7 | 53.3 | 21.3 | 10.7 |
-| 20 COM | 3 | 13.3 | 6.7 | 2.7 | 1.3 |
-| 50 COM | 3 | 0 | 0 | 0 | 0 |
+| any | unlimited | 560 | 280 | 112 | 56 |
+| 20 COM | 10 | 520 | 260 | 104 | 52 |
+| 20 COM | 3 | 427 | 213 | 85 | 43 |
+| 50 COM | 3 | 227 | 113 | 45 | 23 |
+| 150 COM | 3 | 0 | 0 | 0 | 0 |
 
 **Protocol.**
 1. *Market survey (Phase 1, desk research).* Prices of the external stamps Tier 2 accepts
@@ -95,9 +98,10 @@ of sybils, so the marginal Tier 1 price is about zero. The cost model
    first reward for a new Tier 1 user under 14 days".
 
 **Decision.** Choose the vouch limit k and the vouch bond from the table with the measured Tier 2
-cost and detection rate, so a Tier 1 sybil costs more than 22 COM a year and the 14-day onboarding
-KPI holds. If no (k, bond) satisfies both, lower Tier 1's reward multiplier (0.5) until the priced
-attacks break even at the achievable price, and re-run `--stage v03` with it.
+cost and detection rate, so a Tier 1 sybil costs more than 84 COM a year and the 14-day onboarding
+KPI holds. If no (k, bond) satisfies both, lowering Tier 1's reward multiplier is a weak fallback:
+0.5 → 0.25 only brings the bar to ~58 COM and makes 2.6% of honest accounts lose more than 10%
+(`--stage rt2 --part tiermult`).
 
 ## 3. Loyal fans and δ
 
@@ -117,7 +121,7 @@ flooding rings and camouflaged sybil farms fall 42–62% at δ = 0.7 against 51�
 ## 4. Ballot editing behavior
 
 **Question.** If nobody edits, real-data top-1% is 16.8% (v0.3); if everyone edits like a fan, it is
-20.5% (H2). Where between those do real users land?
+20.5% (REDTEAM_1 H2). Where between those do real users land?
 
 **Protocol.** Instrument the Phase 2 client (aggregate only): share of voters who open the
 ballot, share who change it, and the shape of the change (drop one author, concentrate on

@@ -310,7 +310,8 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    pool income. Residual: pen-names or alts that *are* paid-for persons still work (break-even
    23–24 COM per account per year at δ = 0.8; 21.5 for paid alts and 8.2 for paid pen-names at
    δ = 0.6, REDTEAM_1 "After the decisions"). **Decided:** Phase 1 must price Tier 1 above
-   ~22 COM per account per year.
+   ~22 COM per account per year. *Red team 2 (H1): paid alts that spend their whole budget liking
+   each other break even at ~84 COM and are never flagged; this bar needs revisiting.*
 2. **Gate 1 is measured per person**, not per account (pen-names moved the per-account top-1%
    from 18.7% to 13.1% while owners' real share doubled).
 3. **Private ballots: envelope** (PRIVATE_ALLOCATION.md rule 3, `ballot_envelope`).
@@ -402,8 +403,8 @@ bound). Where the simulator can check a rule, the check is named. Details and me
    chain's implementation (Go, in x/rewards) will not be igraph. Measured on the real like graph
    (`hive_replay louvain`, 4 windows, 10 runs each with a different seed and node order): the large
    flagged sets are stable (Jaccard ≥ 0.968 for Louvain, ≥ 0.898 for Leiden), but the small v0.3
-   cores are not: in the last window Louvain flags 6 core members in every run, yet a *different*
-   6 in some runs (Jaccard 0.0). Two validators with different seeds would pay differently. Rule:
+   cores are not: in the last window Louvain flags a 6-member core in 8 runs out of 10 and nobody
+   in the other 2 (Jaccard 0.0). Two validators with different seeds would pay differently. Rule:
    - Louvain (multilevel modularity) with a fixed visiting order (ascending account id), ties
      broken toward the lower community id, no randomness; levels repeat until modularity gains
      less than 1e-7;
@@ -421,8 +422,9 @@ bound). Where the simulator can check a rule, the check is named. Details and me
    more than 1 percentage point when top authors split into pen-names (v0.3: +0.2).
 2. **Farming, as attacker gain against its honest twin.** Every attack in the battery
    (`--stage v03`, `--stage rt2`) has a break-even cost per extra account and year below the Tier 1
-   price Phase 1 commits to (~22 COM, §13.1), and every attack that needs no extra accounts
-   gains under 5% over its twin. Literal comparisons against reference accounts are no longer
+   price Phase 1 commits to, and every attack that needs no extra accounts gains under 5% over its
+   twin. §13.1 put that price at ~22 COM; paid persons that like each other raise it to ~84 COM
+   (REDTEAM_2 H1). Literal comparisons against reference accounts are no longer
    a gate (an attacker with weaker content looks like a loser and passes).
 3. **False positives, synthetic and real.** Synthetic: honest accounts lose under 5% of their
    income to ring detection, the niche community under 20%. Real data: the replay reports the

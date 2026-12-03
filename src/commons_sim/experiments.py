@@ -81,8 +81,12 @@ FIX_RULES = {
     "v0.3-covliked": ("v0.3", {"ring_cov_mode": "liked"}),
     "v0.3-rep115": ("v0.3", {"rep_max": 1.15}),
     "v0.3-mutual": ("v0.3", {"ring_mutual_pass": True}),  # second ring pass on reciprocated likes only
+    "v0.3-ins95": ("v0.3", {"ring_insularity_alone": 0.95}),  # flag insularity > 0.95 whatever the coverage
+    "v0.3-mutual-ins95": ("v0.3", {"ring_mutual_pass": True, "ring_insularity_alone": 0.95}),
     # the red team 2 package that held up: reciprocal ring pass, one voting budget per person
     "v0.3-rt2": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True}),
+    "v0.3-rt2-t1q": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True,
+                              "tier_mult": (0.0, 0.25, 1.0, 1.0)}),  # ... and Tier 1 weighs 0.25, not 0.5
 }
 
 
@@ -477,6 +481,16 @@ RT2_PARTS = {
     "mutual": (["v0.3", "v0.3-covliked", "v0.3-mutual"],
                [("grief_core", {}), ("grief", {}), ("ring_spam_flood", {}), ("ring_spam", {}), ("ring", {}),
                 ("ring_camo", {}), ("sybil", {}), ("sybil_core", {}), ("ring", {"world.n_ring": 2})], True),
+    # sparse content-free rings (paid alts liking each other) under an insularity-only rule
+    "sparse": (["v0.3", "v0.3-mutual", "v0.3-ins95", "v0.3-mutual-ins95"],
+               [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 20}),
+                ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 5}), ("grief_core", {}), ("grief", {}),
+                ("ring_spam_flood", {}), ("ring_ballot", {}), ("sybil", {})], False),
+    # the price lever: a lower Tier 1 multiplier against every attack priced by Tier 1
+    "tiermult": (["v0.3", "v0.3-rt2", "v0.3-rt2-t1q"],
+                 [("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 20}),
+                  ("self_alt", {"world.alt_tier": 1, "world.alt_mutual_likes": 5}), ("buyer_pen", {"world.pen_tier": 1}),
+                  ("sybil", {}), ("sybil_core", {}), ("grief_core", {}), ("buyer", {})], False),
 }
 
 

@@ -77,6 +77,9 @@ class Params:
     person_single_budget: bool = False
     # REDTEAM_2 (camouflaged rings): a second detection pass on the graph of reciprocated likes only
     ring_mutual_pass: bool = False
+    # REDTEAM_2 (sparse rings): also flag clusters whose insularity exceeds this, whatever their coverage
+    # (0 = off). Sparse content-free rings keep coverage low by liking only a few members each.
+    ring_insularity_alone: float = 0.0
     seed: int = 0
 
     @property
@@ -645,6 +648,8 @@ class CommonsEngine:
         hit = I > p.ring_insularity
         if not p.wp:
             hit &= cov > p.ring_coverage
+            if p.ring_insularity_alone > 0:
+                hit |= I > p.ring_insularity_alone
         flagged = []
         mult = {}
         for ci in sizes.index[hit.to_numpy()]:

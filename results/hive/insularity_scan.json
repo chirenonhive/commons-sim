@@ -1,0 +1,102 @@
+{
+ "e12": {
+  "clusters": 16,
+  "flagged_now": 1,
+  "flagged_now_share": 0.01113798313587475,
+  "newly_flagged_I>0.9": {
+   "clusters": 1,
+   "members": 37,
+   "pool_share": 0.00011592652080782642,
+   "sizes": [
+    37
+   ]
+  },
+  "newly_flagged_I>0.95": {
+   "clusters": 1,
+   "members": 37,
+   "pool_share": 0.00011592652080782642,
+   "sizes": [
+    37
+   ]
+  },
+  "newly_flagged_I>0.98": {
+   "clusters": 1,
+   "members": 37,
+   "pool_share": 0.00011592652080782642,
+   "sizes": [
+    37
+   ]
+  }
+ },
+ "e25": {
+  "clusters": 13,
+  "flagged_now": 1,
+  "flagged_now_share": 0.013682199121873427,
+  "newly_flagged_I>0.9": {
+   "clusters": 1,
+   "members": 5,
+   "pool_share": 3.5114495753562857e-06,
+   "sizes": [
+    5
+   ]
+  },
+  "newly_flagged_I>0.95": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  },
+  "newly_flagged_I>0.98": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  }
+ },
+ "e38": {
+  "clusters": 14,
+  "flagged_now": 2,
+  "flagged_now_share": 0.015425181917439863,
+  "newly_flagged_I>0.9": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  },
+  "newly_flagged_I>0.95": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  },
+  "newly_flagged_I>0.98": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  }
+ },
+ "e51": {
+  "clusters": 12,
+  "flagged_now": 2,
+  "flagged_now_share": 0.017189222788836996,
+  "newly_flagged_I>0.9": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  },
+  "newly_flagged_I>0.95": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  },
+  "newly_flagged_I>0.98": {
+   "clusters": 0,
+   "members": 0,
+   "pool_share": 0.0,
+   "sizes": []
+  }
+ }
+}
