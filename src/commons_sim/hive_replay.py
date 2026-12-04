@@ -499,19 +499,32 @@ def detect(tag: str) -> dict:
 
 def split_summary(tag: str, base: str = "v0.1_heuristic") -> dict:
     """Author-splitting runs: concentration counted per account (what the exit gate measures) and per
-    real owner, and how much the split owners gained against the unsplit baseline run."""
+    real owner, and how much the split owners gained against the unsplit baseline run.
+
+    `top1_share_*` keys count earning accounts only (kept so published numbers reproduce);
+    `*_voted` keys use gate 1's population (SPEC §16.3): every author who received at least one
+    vote in the window, earning or not. A pen-name counts as voted when its owner did (its posts
+    are the owner's voted posts, redistributed)."""
     d = Path("results/hive") / tag
     s = pd.read_parquet(d / "per_account.parquet")
-    b = pd.read_parquet(Path("results/hive") / base / "per_account.parquet").set_index("id").author_income
+    bdf = pd.read_parquet(Path("results/hive") / base / "per_account.parquet").set_index("id")
+    b = bdf.author_income
     acct = s.author_income[s.author_income > 0]
     own = s.groupby("owner").author_income.sum()
     owners = np.unique(s.owner[s.id >= len(b)].to_numpy())
     so, bo = own.reindex(owners).fillna(0.0), b.reindex(owners).fillna(0.0)
     ok = bo > 0
+    voted = set(pd.read_parquet("results/hive/voted_authors.parquet").author)
+    voted_ids = bdf.index[bdf.name.isin(voted).to_numpy()]
+    s_voted = s.owner.isin(voted_ids).to_numpy()
     res = {
         "accounts_split_owners": int(len(owners)), "extra_accounts": int((s.id >= len(b)).sum()),
         "top1_share_per_account": top_share(acct, 0.01), "top1_share_per_owner": top_share(own[own > 0], 0.01),
         "top1_share_base": top_share(b[b > 0], 0.01),
+        "voted_authors": int(len(voted_ids)),
+        "top1_share_per_account_voted": top_share(s.author_income[s_voted], 0.01),
+        "top1_share_per_owner_voted": top_share(own.reindex(voted_ids).fillna(0.0), 0.01),
+        "top1_share_base_voted": top_share(b.reindex(voted_ids).fillna(0.0), 0.01),
         "owners_pool_share_base": float(bo.sum() / b.sum()), "owners_pool_share_split": float(so.sum() / s.author_income.sum()),
         "owners_income_change_pct": float(100 * (so.sum() / bo.sum() - 1)) if bo.sum() > 0 else None,
         "owners_median_change_pct": float(100 * np.median(so[ok] / bo[ok] - 1)) if ok.any() else None,

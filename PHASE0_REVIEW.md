@@ -7,6 +7,13 @@ wasn't possible it says "not verified". Rule under review: `v0.4` (measured as `
 
 ## Verdict: ready with conditions (Phase 0 is not done by its own gates)
 
+> **Update (same day): Yan's decisions are in.** D1–D5 below were decided and recorded as SPEC §16.
+> Items 1 and 4 of the list are done (decisions; stale documents fixed, whitepaper v2 written).
+> Items 2 and 3 (deterministic clustering with test vectors, consolidated v0.4 spec) remain before
+> Phase 1 starts. One new number from applying D3: on gate 1's population the pen-name split test
+> puts owners at 17.05% (+0.20 points, under v0.3), so the margin under 17% is thinner than the
+> per-account figure suggests (SPEC §16.2).
+
 - **Phase 0 is not done as written.** Of the five SPEC §14.1 gates, gate 1 passes per account by
   0.15 points (per person can't be measured), gate 3 passes on synthetic data (real data is a report
   by design), gate 5 passes. **Gate 2 fails.** Like-buying from real humans gains +124% to +292%,
@@ -21,10 +28,10 @@ wasn't possible it says "not verified". Rule under review: `v0.4` (measured as `
 
 | # | Before Phase 1 starts | Owner | Effort |
 | --- | --- | --- | --- |
-| 1 | Decide how gate 2's failures are handled (accept as carried risks with named Phase 2 tests, or restate the gate), how gate 1's population is defined, and whether the whitepaper gets an errata (D1–D4 below) | Yan | ~1 h |
+| 1 | Decide how gate 2's failures are handled (accept as carried risks with named Phase 2 tests, or restate the gate), how gate 1's population is defined, and whether the whitepaper gets an errata (D1–D4 below) | Yan | ~1 h. **Done** (SPEC §16) |
 | 2 | Write the exact clustering algorithm (SPEC §14 item 8 is a sketch), implement it in the simulator in place of seeded igraph, ship graph-in/partition-out test vectors, re-run the v0.4 replay and the `candidate`/`tiermult`/`mutual` parts, and confirm the gate numbers | code | ~1 week incl. ~2 h compute |
 | 3 | One consolidated normative spec for v0.4 (order of operations, every parameter with its v0.4 value, persons, ballots, fixed point, permanent first-like), with the contradictions below fixed, and engine-level test vectors (likes in, payouts out) from the reference engine | code | 3–5 days |
-| 4 | Update stale documents: RESULTS.md verdict, THREAT_MODEL, PRIVATE_ALLOCATION, TESTING_PLAN §4, SPEC §12/§13.4/§15 wording, README | code | ~0.5 day |
+| 4 | Update stale documents: RESULTS.md verdict, THREAT_MODEL, PRIVATE_ALLOCATION, TESTING_PLAN §4, SPEC §12/§13.4/§15 wording, README | code | ~0.5 day. **Done**, plus whitepaper v2 |
 
 Optional but cheap: run the v0.4 battery at 200,000 COM and measure M1 with voting pen-names (code,
 ~1 day). Early Phase 1 work that does not block the start: tally-circuit spike (TESTING_PLAN §7),
@@ -116,6 +123,9 @@ stubbed out. All parse (including `--part tierbar sparse`) except one in README 
 
 ### Mismatches and stale text
 
+All rows were fixed in the follow-up commit on this branch, except LIKE_BUYING.md's uncommitted
+quick outputs (a rejected option; left as is).
+
 | Where | Problem | Fix |
 | --- | --- | --- |
 | RESULTS.md (README calls it "the exit-gate verdict") | Verdict table, "two things remain open", next steps are v0.1-era: gate 15%, Tier 1 bar "≈ 7 COM/year", δ "worth proposing for v0.2", like-buying +302% | Add a v0.4 verdict section or point to this review |
@@ -167,12 +177,23 @@ benchmark this circuit before x/rewards is frozen") and Tier 1 vouch limit and b
 | Exact clustering algorithm | **Missing** | §14.8 is a sketch: it needs edge-weight type, modularity arithmetic and summation order, the per-level stopping rule, aggregation and the account-id order on chain |
 | Reference implementation | **Partial** | `engine.py` implements v0.4's rule order (§14.1 steps 1–7; checked against `run_epoch`) but with seeded igraph, floats and a 37-day first-like memory |
 | Test vectors | **Missing** | None for clustering, none for payouts |
-| Parameters | **Mostly** | δ 0.6, K 50, envelope, R cap 1.5, Tier 1 multiplier 0.5, stake unit/cap, windows all in `default.toml`. Missing: vouch limit k and bond per vouch (need TESTING_PLAN §2 inputs), and the Tier 1 bar in pool-relative units |
+| Parameters | **Mostly** | δ 0.6, K 50, envelope, R cap 1.5, Tier 1 multiplier 0.5, stake unit/cap, windows all in `default.toml`; Tier 1 bar in pool-relative units now defined (SPEC §16.3). Missing: vouch limit k and bond per vouch (need TESTING_PLAN §2 inputs) |
 | Attack battery as a regression harness | **Exists** | `--stage v03`, `--stage rt2`, replays; reproducible (checked above). The whitepaper's "simulator lives on as the test harness" is in place |
 | TESTING_PLAN experiments due in Phase 1 | **Not started (expected)** | §2 market survey and paid red team start, §5 usability test (30 participants), §7 tally circuit, collaborative proving, stall recovery. §1, §3, §4, §6, §8 are Phase 2 |
-| Updated whitepaper | **Missing** | It still has δ ≈ 0.8, 5% discovery rewards, `min(√S, C)`, Tier 1 with no vouch limit, a 15% Phase 0 gate and "under 5% flagged" in Phase 3. Recruits and funders read this document (D2) |
+| Updated whitepaper | **Done** (follow-up) | `Commons A Social Blockchain Built on Hive's Lessons v2.md`; v1 kept unchanged as the document Phase 0 was measured against |
 
-## Decisions needed from Yan
+## Decisions (Yan, Dec 3, 2026; recorded as SPEC §16)
+
+- **D1 → accept** gate 2 with named exceptions (SPEC §16.1).
+- **D2 → new whitepaper** (v2). The Phase 4 KPI was not part of the answer; v2 keeps "top 1% under
+  15%" as the Phase 4 target, measured per person on the live network, and explains why it is
+  stricter than the 17% Phase 0 gate. Change it if you disagree.
+- **D3 → all authors who got a vote** (SPEC §16.2); `hive_replay splitsum` now reports that
+  population too (`*_voted` keys; old keys unchanged, checked on all six split runs).
+- **D4 → pool-relative bar**, 16% of the mean yearly pool per account (SPEC §16.3).
+- **D5 → SPEC §14.5 is normative**; PRIVATE_ALLOCATION fixed (SPEC §16.4).
+
+The original questions, for the record:
 
 - **D1. Gate 2.** Gate 1 was already relaxed after a miss (15% → 17%). For gate 2, either
   (a) keep it as written and record Phase 0 as passing with named exceptions (like-buying → TESTING_PLAN §1;

@@ -56,11 +56,12 @@ For epoch e, voter v's ballot assigns weights `b(v, a)` to authors.
    would give a from v's likes (the envelope, amendment 1). Without the d(v, a) term this rule
    doesn't carry pair decay over.
 4. **Size:** at most `K` = 50 authors per ballot (`ballot_max_authors`, see Sizing).
-5. **Default (automatic):** the client fills the ballot with v0.1's weights for v's likes
-   (top K) and updates it as v likes. No weekly confirmation is needed; an honest voter who
-   never opens the ballot gets exactly v0.1's outcome. A weekly confirmation would push more
-   paid sellers to defect, but it would also cut honest participation, and the design
-   shouldn't depend on chores.
+5. **Default (automatic):** a voter who sends no ballot message gets v0.1's weights for their
+   likes (top K). The tally computes these defaults from public likes, stakes and tiers (SPEC
+   §14.4); the client sends a message only when the voter edits the ballot, never once per like.
+   No weekly confirmation is needed; an honest voter who never opens the ballot gets exactly
+   v0.1's outcome. A weekly confirmation would push more paid sellers to defect, but it would
+   also cut honest participation, and the design shouldn't depend on chores.
 6. **Changes:** the voter can lower or drop any liked author at any time until the epoch closes.
    The last valid message counts. (Amended: originally "move weight between liked authors".)
 
@@ -78,8 +79,12 @@ makes such authors cost a personhood each).
   apart from a normal one. Messages signed with the old key after a secret rotation are
   ignored, so even a seller who hands over their key, or votes in front of the buyer,
   can't prove anything.
-- Joining each epoch's poll uses a fresh key unlinked from the account (MACI v2 anonymous
-  poll joining), so even a colluding committee can't tell a briber which key belongs to whom.
+- **Joining is not anonymous** (SPEC §14.5, normative, §16.4). A voter's first ballot key is
+  registered by a message signed with the account key, so the circuit knows which public likes
+  and default weights belong to the key. Receipt-freeness comes from secret key changes, not
+  from hiding who joined. A committee in which 6 of 9 members collude can link ballots to
+  accounts. (An earlier draft proposed MACI v2's anonymous poll joining; it is not used, because
+  the envelope and support checks need the link between a key and its public likes.)
 
 ### Tally committee
 
@@ -122,8 +127,8 @@ who delivered. Commons replaces it with a **threshold committee**:
      a fresh key generation, and E is re-cast under the new key. The re-cast is a normal private
      round for E: the same support sets and envelopes (computed from E's public likes and stakes,
      which are on chain), key changes allowed, the last valid message counts. Clients re-send the
-     ballot they stored for E; voters who send nothing are handled exactly as in a normal epoch
-     (still open, REDTEAM_1 M6.7). Receipt-freeness is the same as in any other round.
+     ballot they stored for E; voters who send nothing get their default weights d(v, a) for E,
+     exactly as in a normal epoch (SPEC §14.4). Receipt-freeness is the same as in any other round.
   3. **E+4, hard limit.** If E still has no valid proof, its pool is spread evenly over the next
      4 epochs (+25% each). Spreading it out, rather than adding it all to one epoch, limits what an
      attacker who can predict the date gains by shifting like-buying or ring activity into the
@@ -229,8 +234,10 @@ with loyal repeat likers (top 1%: median −11.6%). Details: REDTEAM_1.md, "Afte
 coin flip (48–52%), because unbound pen-names earn nothing. If the buyer pays a personhood for
 each pen-name, sole-liker decoding is back at 97–99%, and the buyer breaks even at 8.2 COM
 per pen-name per year (24 at δ = 0.8). Receipt-freeness therefore holds only as far as
-personhood is priced above that. The binding Tier 1 price is set by alts that are paid-for
-persons: 21.5 COM per alt per year.
+personhood is priced above that. The binding Tier 1 price after red team 1 was set by alts that are
+paid-for persons: 21.5 COM per alt per year. Red team 2 raised it to ~84 COM (paid alts that like
+each other sparsely, REDTEAM_2 H1), carried into Phase 1 as 16% of the mean yearly pool per account
+(SPEC §16.3).
 
 **Like-buying falls in step with defection.** Break-even price per paid action (COM), by
 the share of paid sellers who actually deliver in their private ballot:
@@ -275,7 +282,7 @@ us" contest with real people and see how much buyers actually get.
 | Default ballot | Automatic from likes | Client UI that makes changing support one tap |
 | Ballot size K | 50 | Tally circuit for ~220,000 entries a week within the epoch |
 | Envelope (rule 3) | b(v, a) ≤ d(v, a) | Circuit checks each entry against the voter's public default weights |
-| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~84 COM a year (v0.4; binding case: paid alts that like each other, REDTEAM_2 H1) |
+| Who earns | Persons (Tier ≥ 1), decay and caps per person | A Tier 1 price above ~84 COM a year, i.e. 16% of the mean yearly pool per account (v0.4, SPEC §16.3; binding case: paid alts that like each other, REDTEAM_2 H1) |
 | Committee stall | Hold the pool; retry at E+1, emergency rotation and private re-cast at E+2; at E+4 spread the pool over the next 4 epochs | Key generation and re-cast within one epoch; slashing that can tell fault from DoS |
 
 ## Reproduce

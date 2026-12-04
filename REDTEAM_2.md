@@ -127,7 +127,8 @@ posts the cluster actually likes). One-way likes can't merge a ring into a commu
 can't pull an honest community over the thresholds either. Hidden-ring gain −77% (break-even ~10 COM per
 account per year at 10k, ~22 at 200k, scaled from the v0.3 figures); honest community untouched; flooding rings
 (REDTEAM_1 M3) now flagged in 6.3 of 8 epochs. Honest cost: synthetic 0.0 on every metric; real data,
-3 authors out of 13,922 (0.02%) lose more than 10%, 0.001% of the pool moves, top-1% unchanged at
+3 authors out of 13,922 (0.02%) lose more than 10%, absolute changes summing to 0.001% of the pool
+(0.0005% moves from losers to gainers), top-1% unchanged at
 16.85%; flagged clusters per epoch 1.63 → 2.52 (members 175 → 184); the 259-account auto-vote
 community still loses 51% (`v0.4_heuristic`).
 
@@ -315,8 +316,8 @@ corrected. It also means a "support window" fix for REDTEAM_1 M4 can't work: the
   identical to v0.3 to 0.1 point; flooding rings flagged 6.3 of 8 epochs (was 0), content-free rings
   flagged in both passes. Honest cost: 0.0 on every synthetic metric.
 - Against H2: −77% (above). Against H1: no effect (it needs a price, H3).
-- Real data: top-1% unchanged (16.85%), 3 of 13,922 authors lose more than 10%, 0.001% of the pool
-  moves (`v0.4_heuristic`).
+- Real data: top-1% unchanged (16.85%), 3 of 13,922 authors lose more than 10%, absolute changes
+  summing to 0.001% of the pool (`v0.4_heuristic`).
 
 ## Decisions taken (Yan, Dec 2026): rule v0.4
 
@@ -334,7 +335,9 @@ Yan took the recommendations; they are rule `v0.4` (SPEC §15, `[engine] v04`, `
 4. **Reputation cap stays at 1.5.**
 
 What stays open: gate 2 fails for burst rings (+10.8%) and like-buying from real humans (+292%,
-TESTING_PLAN.md §1); everything priced by Tier 1 holds only if Phase 1 reaches the bar.
+TESTING_PLAN.md §1); everything priced by Tier 1 holds only if Phase 1 reaches the bar. The Phase 0
+review (PHASE0_REVIEW.md) adds the camouflaged ring (+5.7%) and the ballot ring (+6.5%) at
+200,000 COM; Yan accepted all of them as named exceptions (SPEC §16.1).
 
 ## What I couldn't test
 
