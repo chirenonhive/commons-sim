@@ -28,6 +28,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from .clustering import louvain_det
 from .engine import CommonsEngine, Params
 from .experiments import load_config
 from .metrics import gini, top_share
@@ -416,10 +417,16 @@ def flagged_impact(tag_on: str, tag_off: str, epochs=range(8, 13), out_name: str
     u = u.groupby(level=[0, 1]).sum()
     u = u[u >= 2]
     nodes = np.unique(np.concatenate([u.index.get_level_values(0), u.index.get_level_values(1)]))
-    g = ig.Graph(n=len(nodes), edges=list(zip(np.searchsorted(nodes, u.index.get_level_values(0)).tolist(),
-                                               np.searchsorted(nodes, u.index.get_level_values(1)).tolist())))
-    ig.set_random_number_generator(random.Random(0))
-    part = g.community_multilevel(weights=u.to_numpy(float).tolist())
+    src = np.searchsorted(nodes, u.index.get_level_values(0))
+    dst = np.searchsorted(nodes, u.index.get_level_values(1))
+    params_on = json.loads((Path("results/hive") / tag_on / "params.json").read_text()).get("params", {})
+    if params_on.get("ring_partition") == "louvain_det":  # the run's own partition algorithm (SPEC §5c)
+        lab = louvain_det(len(nodes), src, dst, u.to_numpy(np.int64))
+        part = [np.flatnonzero(lab == c) for c in range(int(lab.max()) + 1)]
+    else:
+        g = ig.Graph(n=len(nodes), edges=list(zip(src.tolist(), dst.tolist())))
+        ig.set_random_number_generator(random.Random(0))
+        part = g.community_multilevel(weights=u.to_numpy(float).tolist())
     best, best_I = set(), 0.0
     for c in part:
         if len(c) < 3:

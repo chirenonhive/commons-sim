@@ -86,7 +86,7 @@ Details: [REDTEAM_2.md](REDTEAM_2.md). Synthetic gain over the honest twin at 10
 | Ring hidden inside a real community (one-way likes into it) | **Reduced** by the reciprocal ring pass adopted in **v0.4**: 13.0 → 2.9 COM/week, honest community untouched |
 | Tier 1 with unlimited vouches per voucher | **Open (analytical)**: marginal price about zero; Phase 1 needs a vouch limit and bond (TESTING_PLAN.md §2) |
 | Pen-names each voting with the person's budget | **Closed** in v0.4 (one voting budget per person, §14 item 3) |
-| Seed-dependent flagging of small clusters | **Closed in spec** (§14 item 8, deterministic algorithm); the simulator still uses seeded igraph |
+| Seed-dependent flagging of small clusters | **Closed**: deterministic algorithm specified (SPEC §5c), implemented and shipped with test vectors; rule v0.4 runs on it (§16.6) |
 | Stake hopped between accounts within an epoch | **Closed in spec** (§14 item 2, minimum stake over the epoch) |
 | Sybils that post and are liked by the main account | **Priced**: +3.1%, 11.9–12.2 COM per sybil per year |
 | Concentration gate | **Restated** in v0.4 as under 17% and under half of Hive's (15% wasn't reachable; δ = 0.5 gives 16.3%, the per-author cap doesn't bind). v0.4: 16.85% per account |
@@ -96,7 +96,7 @@ Details: [REDTEAM_2.md](REDTEAM_2.md). Synthetic gain over the honest twin at 10
 Phase 0 closed with gate 2 accepted under named exceptions (Yan, after
 [PHASE0_REVIEW.md](PHASE0_REVIEW.md)). Gain over the honest twin, synthetic:
 
-| Attack | 10,000 COM (v0.4) | 200,000 COM (v0.3) | Status |
+| Attack | 10,000 COM (v0.4) | 200,000 COM (v0.4) | Status |
 | --- | --- | --- | --- |
 | Like-buying from real humans | +124% to +292% | same | **Open, carried**: seller defection is tested in Phase 2 (TESTING_PLAN.md §1) |
 | Burst ring (every 5 / 8 / 12 weeks) | +10.8% / +8.6% / +7.6% | +16.3% / +12.8% / +11.0% | **Open, carried**: attack battery on every release, Phase 2 contest |
@@ -123,8 +123,9 @@ Current as of v0.4 (the v0.1-era version of this list is in git history).
 - **The tally can't be proven at weekly scale.** If collaborative proving fails the Phase 1 spike,
   the fallback is post-epoch joint decryption: any 6 committee members can read the ballots
   after the epoch closes, so receipt-freeness then also depends on the committee not selling them.
-- **Clustering that differs between implementations.** Until the deterministic algorithm of
-  SPEC §14 item 8 has test vectors, two implementations can flag different small clusters.
+- **Clustering that differs between implementations.** The deterministic algorithm (SPEC §5c)
+  and its test vectors exist; the risk is now an implementation that doesn't run them. Phase 1's
+  x/rewards must pass `vectors/clustering/` exactly.
 - **Per-person concentration above 17%.** The per-account figure has a 0.15-point margin; if real
   persons hold more than one author account more often than the replay assumes, δ = 0.5 is the
   measured fallback.

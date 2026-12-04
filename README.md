@@ -24,9 +24,11 @@ Attacks and critiques are welcome there or as GitHub issues.
 | `src/commons_sim/engine.py` | Commons Creator Pool engine (whitepaper rules, v0.1 and its amendments up to v0.4) |
 | `src/commons_sim/hive_rules.py` | Simplified Hive rules for the synthetic baseline |
 | `src/commons_sim/synthetic.py` | Synthetic world: honest users, niche community, adversaries |
-| `src/commons_sim/experiments.py` | Adversary and honest-population experiments (stages `phase0`, `buying`, `private`, `redteam*`, `v03`, `rt2`) |
+| `src/commons_sim/experiments.py` | Adversary and honest-population experiments (stages `phase0`, `buying`, `private`, `redteam*`, `v03`, `rt2`, `v04`) |
 | `src/commons_sim/hive_fetch.py` | Downloads 12 months of Hive votes and payouts from public HafSQL |
 | `src/commons_sim/hive_replay.py` | Replays the real Hive likes under Commons rules; summaries, split runs, ring checks |
+| `src/commons_sim/clustering.py` | Deterministic Louvain for ring detection (SPEC §5c) and its test-vector generator |
+| [`vectors/`](vectors/README.md) | Test vectors every implementation must reproduce (clustering: graph in, partition out) |
 | `src/commons_sim/personhood.py` | Tier 1 cost model: vouch bond needed for a given price bar |
 | `src/commons_sim/insularity_scan.py` | Real-data false-positive scan for ring-rule variants without a full replay |
 | `src/commons_sim/redteam_tables.py`, `redteam_checks.py` | Red team 1 tables and analytical checks |
@@ -73,7 +75,9 @@ uv run python -m commons_sim.hive_replay run --rule v0.1 --personhood heuristic 
 uv run python -m commons_sim.hive_replay run --rule v0.4 --personhood heuristic --tag v0.4_heuristic
 uv run python -m commons_sim.experiments --stage v03               # v0.1 / v0.2 / v0.3 battery, both capitals
 uv run python -m commons_sim.experiments --stage rt2               # red team 2 parts, incl. the v0.4 package
+uv run python -m commons_sim.experiments --stage v04               # v0.4 on the deterministic partition vs seeded igraph (~1 h, 6 workers)
 uv run python -m commons_sim.personhood                            # Tier 1 vouch-bond table
+uv run python -m commons_sim.clustering vectors                    # rewrite vectors/clustering/ from the reference
 
 uv run python -m commons_sim.report                # results/report.md + results/figures/*.png
 ```

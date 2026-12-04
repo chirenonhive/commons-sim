@@ -18,8 +18,9 @@ The verdict below is the original v0.1 record. The rule changed twice after it (
 | 5. Reproducible | 8-epoch v0.4 replay and two synthetic attacks re-run identically | **Pass** |
 
 Carried into Phase 1: the Tier 1 price bar (16% of the mean yearly pool per account, SPEC
-§16.3), the private-ballot tally spike, and, before Phase 1 starts, the deterministic clustering
-with test vectors (SPEC §14 item 8) and a consolidated v0.4 spec.
+§16.3), the private-ballot tally spike, and, before Phase 1 starts, a consolidated v0.4 spec with
+payout test vectors. The deterministic clustering (SPEC §14 item 8) is done: specified in SPEC §5c,
+shipped with test vectors, and v0.4 re-measured on it with no change to any gate figure (§16.6).
 
 ## Verdict (v0.1, original record)
 

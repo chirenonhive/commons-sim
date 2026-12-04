@@ -1,10 +1,7 @@
 {
- "rule": "v0.3",
+ "rule": "v0.4",
  "personhood": "heuristic",
- "overrides": {
-  "ring_mutual_pass": true,
-  "person_single_budget": true
- },
+ "overrides": {},
  "epochs": 52,
  "inject": false,
  "split": null,
@@ -65,6 +62,7 @@
   "person_single_budget": true,
   "ring_mutual_pass": true,
   "ring_insularity_alone": 0.0,
+  "ring_partition": "louvain_det",
   "seed": 0
  }
 }

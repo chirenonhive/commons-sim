@@ -13,6 +13,12 @@ wasn't possible it says "not verified". Rule under review: `v0.4` (measured as `
 > Phase 1 starts. One new number from applying D3: on gate 1's population the pen-name split test
 > puts owners at 17.05% (+0.20 points, under v0.3), so the margin under 17% is thinner than the
 > per-account figure suggests (SPEC §16.2).
+>
+> **Update 2: item 2 is done** (SPEC §5c, §16.6). Deterministic Louvain in `clustering.py`, test
+> vectors in `vectors/clustering/`, rule v0.4 switched to it and re-measured: all 153 synthetic
+> attack rows identical to seeded igraph (both capitals, so v0.4 is now measured at 200,000 COM
+> too), real-data top-1% 16.85%, 0.0014% of the pool moves, pen-name split under v0.4 17.05%.
+> Only item 3 (consolidated spec with payout test vectors) remains before Phase 1.
 
 - **Phase 0 is not done as written.** Of the five SPEC §14.1 gates, gate 1 passes per account by
   0.15 points (per person can't be measured), gate 3 passes on synthetic data (real data is a report
@@ -29,7 +35,7 @@ wasn't possible it says "not verified". Rule under review: `v0.4` (measured as `
 | # | Before Phase 1 starts | Owner | Effort |
 | --- | --- | --- | --- |
 | 1 | Decide how gate 2's failures are handled (accept as carried risks with named Phase 2 tests, or restate the gate), how gate 1's population is defined, and whether the whitepaper gets an errata (D1–D4 below) | Yan | ~1 h. **Done** (SPEC §16) |
-| 2 | Write the exact clustering algorithm (SPEC §14 item 8 is a sketch), implement it in the simulator in place of seeded igraph, ship graph-in/partition-out test vectors, re-run the v0.4 replay and the `candidate`/`tiermult`/`mutual` parts, and confirm the gate numbers | code | ~1 week incl. ~2 h compute |
+| 2 | Write the exact clustering algorithm (SPEC §14 item 8 is a sketch), implement it in the simulator in place of seeded igraph, ship graph-in/partition-out test vectors, re-run the v0.4 replay and the `candidate`/`tiermult`/`mutual` parts, and confirm the gate numbers | code | ~1 week incl. ~2 h compute. **Done** (SPEC §16.6) |
 | 3 | One consolidated normative spec for v0.4 (order of operations, every parameter with its v0.4 value, persons, ballots, fixed point, permanent first-like), with the contradictions below fixed, and engine-level test vectors (likes in, payouts out) from the reference engine | code | 3–5 days |
 | 4 | Update stale documents: RESULTS.md verdict, THREAT_MODEL, PRIVATE_ALLOCATION, TESTING_PLAN §4, SPEC §12/§13.4/§15 wording, README | code | ~0.5 day. **Done**, plus whitepaper v2 |
 
@@ -174,9 +180,9 @@ benchmark this circuit before x/rewards is frozen") and Tier 1 vouch limit and b
 | Phase 1 needs from Phase 0 | Exists? | Notes |
 | --- | --- | --- |
 | Frozen reward spec | **Partial** | Normative content is spread over SPEC §1–§15 and PRIVATE_ALLOCATION, with the contradictions above; no single v0.4 parameter table (SPEC §11 is v0.1's) |
-| Exact clustering algorithm | **Missing** | §14.8 is a sketch: it needs edge-weight type, modularity arithmetic and summation order, the per-level stopping rule, aggregation and the account-id order on chain |
-| Reference implementation | **Partial** | `engine.py` implements v0.4's rule order (§14.1 steps 1–7; checked against `run_epoch`) but with seeded igraph, floats and a 37-day first-like memory |
-| Test vectors | **Missing** | None for clustering, none for payouts |
+| Exact clustering algorithm | **Done** (follow-up) | SPEC §5c; `clustering.py`; checked against an independent implementation in `tests/test_clustering.py` |
+| Reference implementation | **Partial** | `engine.py` implements v0.4's rule order (§14.1 steps 1–7; checked against `run_epoch`) on the deterministic partition, but with floats and a 37-day first-like memory |
+| Test vectors | **Partial** | Clustering: `vectors/clustering/` (10 graphs). Payouts: none yet (item 3) |
 | Parameters | **Mostly** | δ 0.6, K 50, envelope, R cap 1.5, Tier 1 multiplier 0.5, stake unit/cap, windows all in `default.toml`; Tier 1 bar in pool-relative units now defined (SPEC §16.3). Missing: vouch limit k and bond per vouch (need TESTING_PLAN §2 inputs) |
 | Attack battery as a regression harness | **Exists** | `--stage v03`, `--stage rt2`, replays; reproducible (checked above). The whitepaper's "simulator lives on as the test harness" is in place |
 | TESTING_PLAN experiments due in Phase 1 | **Not started (expected)** | §2 market survey and paid red team start, §5 usability test (30 participants), §7 tally circuit, collaborative proving, stall recovery. §1, §3, §4, §6, §8 are Phase 2 |

@@ -384,11 +384,11 @@ and once behaving honestly. The full record, including every result that went ag
 is public: [RESULTS.md](RESULTS.md), [REDTEAM_1.md](REDTEAM_1.md), [REDTEAM_2.md](REDTEAM_2.md),
 [PHASE0_REVIEW.md](PHASE0_REVIEW.md).
 
-**Before Phase 1 starts.** The spec names a deterministic clustering algorithm, but the simulator
-still uses a seeded library implementation, so two validators could disagree on small clusters.
-Before Phase 1, the algorithm is specified exactly, implemented in the simulator, shipped with
-test vectors (graph in, partition out), and the v0.4 numbers are re-run on it. A single
-consolidated spec with payout test vectors is written at the same time.
+**Before Phase 1 starts.** Ring detection now uses an exactly specified, deterministic
+community-detection algorithm with published test vectors (graph in, partition out), so every
+validator computes the same partition; re-measuring v0.4 on it changed no simulated attack result
+and moved 0.0014% of the replayed pool. What remains is a single consolidated spec with payout
+test vectors (likes in, payouts out).
 
 **Token distribution (proposal)**
 
