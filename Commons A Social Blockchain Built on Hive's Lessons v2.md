@@ -384,11 +384,12 @@ and once behaving honestly. The full record, including every result that went ag
 is public: [RESULTS.md](RESULTS.md), [REDTEAM_1.md](REDTEAM_1.md), [REDTEAM_2.md](REDTEAM_2.md),
 [PHASE0_REVIEW.md](PHASE0_REVIEW.md).
 
-**Before Phase 1 starts.** Ring detection now uses an exactly specified, deterministic
+**Reward spec ready for Phase 1.** Ring detection uses an exactly specified, deterministic
 community-detection algorithm with published test vectors (graph in, partition out), so every
 validator computes the same partition; re-measuring v0.4 on it changed no simulated attack result
-and moved 0.0014% of the replayed pool. What remains is a single consolidated spec with payout
-test vectors (likes in, payouts out).
+and moved 0.0014% of the replayed pool. The whole reward rule is written out once, in exact
+integer arithmetic, with a reference implementation and payout test vectors (likes in, payouts
+out) that the chain's x/rewards module must reproduce exactly.
 
 **Token distribution (proposal)**
 

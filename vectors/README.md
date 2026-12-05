@@ -1,7 +1,8 @@
 # Test vectors
 
 Reference inputs and outputs that every implementation of the Commons reward rule must
-reproduce exactly (SPEC §14 item 8). Regenerate with the reference implementation, never by hand.
+reproduce exactly ([SPEC_v0.4.md](../SPEC_v0.4.md), "Conformance"). Regenerate them with the
+reference implementation, never by hand.
 
 ## `clustering/` — partition algorithm (SPEC §5c)
 
@@ -25,3 +26,18 @@ uv run pytest -q tests/test_clustering.py              # reference + independent
 The tests also run a second, deliberately naive implementation of the SPEC §5c text (exact
 fractions, full modularity recomputed for every candidate move) against every vector with up to
 60 nodes and 40 random graphs.
+
+## `payout/` — the whole epoch rule ([SPEC_v0.4.md](../SPEC_v0.4.md))
+
+17 scenarios, one per file: accounts, then epochs of posts, likes (chain order) and decrypted
+ballots in; per-epoch payouts, carry, reputation and intermediate values (budgets, d, b, ring
+multipliers, flagged clusters) out. The format is in SPEC_v0.4 §11. Amounts are decimal strings
+(18-decimal base units); ids, tiers and times (seconds) are numbers. `engine_divergent` marks the
+two scenarios where the Phase 0 simulator knowingly differs from the spec (SPEC_v0.4 §12).
+
+`age_table.json` holds the 720 post-age constants of SPEC_v0.4 §6.2.
+
+```bash
+uv run python -m commons_sim.payout_vectors           # rewrite payout/ and age_table.json from reference.py
+uv run pytest -q tests/test_reference.py              # reference reproduces them; the float engine agrees on 15 of 17
+```

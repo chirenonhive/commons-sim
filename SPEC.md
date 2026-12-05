@@ -1,5 +1,9 @@
 # Commons reward mechanism — specification v0.1
 
+> **The normative rule is now [SPEC_v0.4.md](SPEC_v0.4.md)** (consolidated v0.4, fixed point, with
+> payout and clustering test vectors). This file is the design record: v0.1 and every amendment,
+> with the reasons and measurements behind each rule.
+
 Status: Phase 0 draft, Dec 2026. Scope: the Creator Pool (like weights, pair decay,
 budget normalization, ring detection, discovery rewards, post-age decay, reputation).
 Tips, subscriptions, juries, governance and storage are out of scope here except where
@@ -594,5 +598,12 @@ the rule. This section fixes how the gates are read and what carries into Phase 
      differs by one member, in 4 a small cluster (4–8 members) is drawn differently. The 259-account
      cluster of `flagged` still loses 51.4% (`flagged_impact_v04.json`);
    - pen-name split under v0.4 (`v0.4_pen_top1`): owners 17.05% (item 2).
-7. **Still required before Phase 1 starts** (PHASE0_REVIEW.md): one consolidated v0.4 spec with
-   payout test vectors (likes in, payouts out), including the ring-detection input graph of §5c.
+7. **Consolidated spec: done.** [SPEC_v0.4.md](SPEC_v0.4.md) states rule v0.4 completely, in
+   exact integer fixed point (truncating division, post age floored to whole hours with a published
+   table, δⁿ by repeated truncating multiplication, a published `rep_drift` constant, remainder
+   carried, first like forever). Reference implementation `src/commons_sim/reference.py`; 17 payout
+   vectors in `vectors/payout/`. The float engine (rule v0.4) matches the reference within 10⁻⁹
+   on the 15 vectors it can run; the other 2 cover its known differences (first like forgotten
+   after ~37 days, no remainder carry). Writing it out exposed two interface points recorded in
+   SPEC_v0.4 §8 and §14: the ring multipliers are per (voter, author) pair, so the tally circuit
+   applies them; and the reputation rule's confirmer count depends on private ballots.

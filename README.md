@@ -11,7 +11,8 @@ Attacks and critiques are welcome there or as GitHub issues.
 
 | File | What it is |
 | --- | --- |
-| [SPEC.md](SPEC.md) | Reward mechanism spec v0.1 (weights, budget, pair decay, rings, discovery, reputation); §13: v0.3 amendments; §14: spec freeze; §15: v0.4 amendments; §16: Phase 0 close-out |
+| [SPEC_v0.4.md](SPEC_v0.4.md) | **The normative rule v0.4**: consolidated, integer fixed point, with test vectors (input to Phase 1) |
+| [SPEC.md](SPEC.md) | Design record: spec v0.1 (weights, budget, pair decay, rings, discovery, reputation); §13: v0.3 amendments; §14: spec freeze; §15: v0.4 amendments; §16: Phase 0 close-out |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | Attacks, what defends against each, measured results, open risks |
 | [RESULTS.md](RESULTS.md) | Phase 0 results: final status for v0.4, and the original v0.1 verdict |
 | [PHASE0_REVIEW.md](PHASE0_REVIEW.md) | Independent readiness review: gates re-derived, open risks, Phase 1 entry checklist |
@@ -28,7 +29,9 @@ Attacks and critiques are welcome there or as GitHub issues.
 | `src/commons_sim/hive_fetch.py` | Downloads 12 months of Hive votes and payouts from public HafSQL |
 | `src/commons_sim/hive_replay.py` | Replays the real Hive likes under Commons rules; summaries, split runs, ring checks |
 | `src/commons_sim/clustering.py` | Deterministic Louvain for ring detection (SPEC §5c) and its test-vector generator |
-| [`vectors/`](vectors/README.md) | Test vectors every implementation must reproduce (clustering: graph in, partition out) |
+| `src/commons_sim/reference.py` | Reference implementation of SPEC_v0.4 in integer fixed point |
+| `src/commons_sim/payout_vectors.py` | Payout test-vector scenarios (written to `vectors/payout/` by the reference) |
+| [`vectors/`](vectors/README.md) | Test vectors every implementation must reproduce (payouts, clustering, age table) |
 | `src/commons_sim/personhood.py` | Tier 1 cost model: vouch bond needed for a given price bar |
 | `src/commons_sim/insularity_scan.py` | Real-data false-positive scan for ring-rule variants without a full replay |
 | `src/commons_sim/redteam_tables.py`, `redteam_checks.py` | Red team 1 tables and analytical checks |
@@ -78,6 +81,7 @@ uv run python -m commons_sim.experiments --stage rt2               # red team 2 
 uv run python -m commons_sim.experiments --stage v04               # v0.4 on the deterministic partition vs seeded igraph (~1 h, 6 workers)
 uv run python -m commons_sim.personhood                            # Tier 1 vouch-bond table
 uv run python -m commons_sim.clustering vectors                    # rewrite vectors/clustering/ from the reference
+uv run python -m commons_sim.payout_vectors                        # rewrite vectors/payout/ from reference.py
 
 uv run python -m commons_sim.report                # results/report.md + results/figures/*.png
 ```
