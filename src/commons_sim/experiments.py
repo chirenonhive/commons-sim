@@ -89,6 +89,8 @@ FIX_RULES = {
     "v0.3-rt2": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True}),
     "v0.3-rt2-t1q": ("v0.3", {"ring_mutual_pass": True, "person_single_budget": True,
                               "tier_mult": (0.0, 0.25, 1.0, 1.0)}),  # ... and Tier 1 weighs 0.25, not 0.5
+    # v0.4 with ring rules off (no reciprocity discount, no clusters): the gate 3 baseline
+    "v0.4-noring": ("v0.4", {"pair_discount": 0.0, "enable_clusters": False}),
 }
 
 
@@ -219,6 +221,19 @@ def honest_job(args):
             row["vs_v03_honest_losing_over_10pct_share"] = 100 * float((ch < -0.10).mean())
             row["vs_v03_honest_losing_over_25pct_share"] = 100 * float((ch < -0.25).mean())
             row["vs_v03_niche_change_pct"] = 100 * (tot[niche].sum() / b[niche].sum() - 1)
+        if r == "v0.4" and "v0.3-rt2" in inc:  # same rules on the deterministic partition: what moved
+            b = inc["v0.3-rt2"].total.to_numpy()
+            ok = honest & (b > 0)
+            ch = (tot[ok] - b[ok]) / b[ok]
+            row["vs_rt2_max_abs_honest_change_pct"] = 100 * float(np.abs(ch).max()) if ok.any() else 0.0
+            row["vs_rt2_honest_losing_over_10pct_share"] = 100 * float((ch < -0.10).mean())
+            row["vs_rt2_niche_change_pct"] = 100 * (tot[niche].sum() / b[niche].sum() - 1)
+        if r in ("v0.3-rt2", "v0.4") and "v0.4-noring" in inc:  # gate 3: income lost to ring rules
+            b = inc["v0.4-noring"].total.to_numpy()
+            loss = np.maximum(0.0, b - tot)
+            row["honest_loss_pct"] = 100 * loss[honest].sum() / b[honest].sum()
+            row["niche_loss_pct"] = 100 * (b[niche].sum() - tot[niche].sum()) / b[niche].sum()
+            row["honest_accounts_losing_over_10pct"] = int(((b - tot) > 0.1 * b)[honest & (b > 0)].sum())
         if r.startswith("v0.1") and base is not None:
             b = base.total.to_numpy()
             loss = np.maximum(0.0, b - tot)
@@ -456,6 +471,35 @@ def run_v03(cfg: dict, out: Path, workers: int, sweep: bool = True) -> None:
         print(f"v03 done {time.time() - t0:.0f}s", flush=True)
 
 
+def run_v04(cfg: dict, out: Path, workers: int) -> None:
+    """Rule v0.4 on the spec's deterministic partition (SPEC §5c) against the same rules on seeded
+    igraph (v0.3-rt2, what red team 2 measured): the full v0.3 battery at both capitals, the attacks
+    priced by Tier 1, red team 2's attacks on v0.3's mechanisms, and gate 3's false positives."""
+    out.mkdir(parents=True, exist_ok=True)
+    ex = cfg["experiments"]
+    rules = ["v0.3-rt2", "v0.4"]
+    v_cfg = {**cfg, "experiments": {**ex, "rules": rules}}
+    c0 = ex["capitals"][0]
+    t0 = time.time()
+    with ProcessPoolExecutor(workers) as pool:
+        h = [r for rows in pool.map(honest_job, [(cfg, s, {}, rules + ["v0.4-noring"]) for s in ex["seeds"]])
+             for r in rows]
+        pd.DataFrame(h).to_csv(out / "honest_v04.csv", index=False)
+        print(f"v04/honest done {time.time() - t0:.0f}s", flush=True)
+        attacks = [(s, {}, c) for s in V03_STRATEGIES for c in ex["capitals"]]
+        attacks += [("self_alt", {"world.alt_tier": 1, **({"world.alt_mutual_likes": k} if k else {})}, c0)
+                    for k in (0, 2, 5, 10, 20)]
+        attacks += [("buyer_pen", {"world.pen_tier": 1}, c0), ("sybil", {"world.sybil_stake_mode": "shared"}, c0)]
+        attacks += [(s, o, c) for s, o in (("ring_burst", {"world.burst_period": 8}),
+                                           ("ring_burst", {"world.burst_period": 12}),
+                                           ("grief_core", {}), ("sybil_core", {}))
+                    for c in ex["capitals"]]
+        jobs = [(v_cfg, s, c, seed, o) for s, o, c in attacks for seed in ex["seeds"]]
+        rows = [r for rs in pool.map(attack_job, jobs) for r in rs]
+        pd.DataFrame(rows).to_csv(out / "attacks_v04.csv", index=False)
+    print(f"v04 done {time.time() - t0:.0f}s", flush=True)
+
+
 # Red team 2 (REDTEAM_2.md): parts run separately with --part; each writes <part>_rt2.csv files.
 RT2_PARTS = {
     # step 1, spec gap M6.5: one stake hopped between sybils and sampled per like ("shared") vs split
@@ -557,7 +601,7 @@ def main(argv=None) -> None:
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="1 seed, 8 epochs, no sweep")
     ap.add_argument("--stage", choices=["all", "phase0", "buying", "private", "redteam", "redteam2", "redteam3",
-                                        "v03", "rt2"], default="all")
+                                        "v03", "rt2", "v04"], default="all")
     ap.add_argument("--part", choices=list(RT2_PARTS), nargs="*", help="rt2 stage: parts to run (default all)")
     ap.add_argument("--strategies", nargs="*", help="redteam stage: only these strategies (smoke tests)")
     args = ap.parse_args(argv)
@@ -582,6 +626,9 @@ def main(argv=None) -> None:
         return
     if args.stage == "v03":
         run_v03(cfg, Path(args.out), args.workers)
+        return
+    if args.stage == "v04":
+        run_v04(cfg, Path(args.out), args.workers)
         return
     if args.stage in ("all", "phase0"):
         run_all(cfg, Path(args.out), args.workers, sweep=not args.quick)

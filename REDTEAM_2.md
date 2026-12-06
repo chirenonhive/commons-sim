@@ -50,7 +50,8 @@ uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic 
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set enable_clusters=false pair_discount=0.0 --tag rt2_v03_noring
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --split selfpaid:3 --tag rt2_v03_selfpaid3
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --tag rt2_v03_rep   # v0.3 re-run: determinism check, reputation (L3)
-uv run python -m commons_sim.hive_replay run --rule v0.4 --personhood heuristic --tag v0.4_heuristic
+uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ring_mutual_pass=true person_single_budget=true --tag v0.4_heuristic_igraph   # v0.4's rules as measured here (seeded igraph)
+uv run python -m commons_sim.hive_replay run --rule v0.4 --personhood heuristic --tag v0.4_heuristic   # v0.4 on the deterministic partition (SPEC §16.6)
 uv run python -m commons_sim.hive_replay run --rule v0.3 --personhood heuristic --set ring_mutual_pass=true ring_insularity_alone=0.95 person_single_budget=true --tag rt2_v03_mutins95
 uv run python -m commons_sim.hive_replay splitsum rt2_v03_selfpaid3 --base v0.3_heuristic
 uv run python -m commons_sim.hive_replay flagged --on v0.3_heuristic --off rt2_v03_noring --out flagged_impact_v03.json
@@ -127,9 +128,11 @@ posts the cluster actually likes). One-way likes can't merge a ring into a commu
 can't pull an honest community over the thresholds either. Hidden-ring gain −77% (break-even ~10 COM per
 account per year at 10k, ~22 at 200k, scaled from the v0.3 figures); honest community untouched; flooding rings
 (REDTEAM_1 M3) now flagged in 6.3 of 8 epochs. Honest cost: synthetic 0.0 on every metric; real data,
-3 authors out of 13,922 (0.02%) lose more than 10%, 0.001% of the pool moves, top-1% unchanged at
+3 authors out of 13,922 (0.02%) lose more than 10%, absolute changes summing to 0.001% of the pool
+(0.0005% moves from losers to gainers), top-1% unchanged at
 16.85%; flagged clusters per epoch 1.63 → 2.52 (members 175 → 184); the 259-account auto-vote
-community still loses 51% (`v0.4_heuristic`).
+community still loses 51% (`v0.4_heuristic_igraph`; the deterministic-partition run `v0.4_heuristic`
+gives the same top-1% and the same −51%, SPEC §16.6).
 
 Coverage over liked posts in the *main* pass also cuts the hidden ring, but only by flagging the
 honest community with it (−51%): that reopens griefing (I2).
@@ -196,6 +199,8 @@ different people.
 **Fix** (SPEC §14 item 8): an exact, deterministic algorithm (visiting order by account id, fixed tie
 breaking, no randomness) with shipped test vectors. The simulator still uses seeded igraph and must
 switch before its outputs are used as reference values (Phase 1 work, not done here).
+*Done after this report:* SPEC §5c and §16.6, `clustering.py`, `vectors/clustering/`; rule v0.4 now
+runs on it, with no synthetic result changed and 0.0014% of the real-data pool moved.
 
 ## M3. Medium: paid alts on real data
 
@@ -315,16 +320,17 @@ corrected. It also means a "support window" fix for REDTEAM_1 M4 can't work: the
   identical to v0.3 to 0.1 point; flooding rings flagged 6.3 of 8 epochs (was 0), content-free rings
   flagged in both passes. Honest cost: 0.0 on every synthetic metric.
 - Against H2: −77% (above). Against H1: no effect (it needs a price, H3).
-- Real data: top-1% unchanged (16.85%), 3 of 13,922 authors lose more than 10%, 0.001% of the pool
-  moves (`v0.4_heuristic`).
+- Real data: top-1% unchanged (16.85%), 3 of 13,922 authors lose more than 10%, absolute changes
+  summing to 0.001% of the pool (`v0.4_heuristic_igraph`).
 
 ## Decisions taken (Yan, Dec 2026): rule v0.4
 
 Yan took the recommendations; they are rule `v0.4` (SPEC §15, `[engine] v04`, `--rule v0.4`).
 
 1. **Adopted:** `v0.3-rt2` as v0.4, reciprocal ring pass + one voting budget per person. Its
-   results above are v0.4's results (same parameters, `test_v04_is_the_measured_candidate_package`);
-   the real-data run is `results/hive/v0.4_heuristic`.
+   results above are v0.4's results (same parameters). The real-data run quoted here is now
+   `results/hive/v0.4_heuristic_igraph`; `v0.4_heuristic` is v0.4 on the deterministic partition
+   added afterwards (SPEC §16.6), with the same top-1% (16.85%).
 2. **Tier 1 price bar ~84 COM a year** (was ~22). Phase 1 requirement: vouch limit plus a bond per
    vouch, sized from the H3 table once Tier 2 cost and detection rate are measured
    (TESTING_PLAN.md §2). Tier 1's multiplier stays 0.5.
@@ -334,14 +340,16 @@ Yan took the recommendations; they are rule `v0.4` (SPEC §15, `[engine] v04`, `
 4. **Reputation cap stays at 1.5.**
 
 What stays open: gate 2 fails for burst rings (+10.8%) and like-buying from real humans (+292%,
-TESTING_PLAN.md §1); everything priced by Tier 1 holds only if Phase 1 reaches the bar.
+TESTING_PLAN.md §1); everything priced by Tier 1 holds only if Phase 1 reaches the bar. The Phase 0
+review (PHASE0_REVIEW.md) adds the camouflaged ring (+5.7%) and the ballot ring (+6.5%) at
+200,000 COM; Yan accepted all of them as named exceptions (SPEC §16.1).
 
 ## What I couldn't test
 
 - Everything in TESTING_PLAN.md: seller defection, personhood prices, loyal-fan retention, ballot
   editing, client usability, juries, the tally committee, re-cast coercion.
 - **The deterministic clustering algorithm** (M2) isn't implemented; the simulator still uses seeded
-  igraph Louvain.
+  igraph Louvain. *(Implemented after this report: SPEC §16.6.)*
 - **M1** has no voting pen-names in either the synthetic world or the replay; its size is argued, not
   measured.
 - **Gate 1 per person**: Hive has no personhood, so the replay can only measure per account and the

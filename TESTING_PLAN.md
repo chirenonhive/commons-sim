@@ -99,7 +99,9 @@ of sybils, so the marginal Tier 1 price is about zero. The cost model
 
 **Decision.** Choose the vouch limit k and the vouch bond from the table with the measured Tier 2
 cost and detection rate, so a Tier 1 sybil costs more than 84 COM a year and the 14-day onboarding
-KPI holds. If no (k, bond) satisfies both, lowering Tier 1's reward multiplier is a weak fallback:
+KPI holds. On a live network the bar is stated pool-relative (SPEC §16.3): 16% of the mean yearly
+Creator Pool per active account; rescale the table's COM figures by the network's actual pool per
+account. If no (k, bond) satisfies both, lowering Tier 1's reward multiplier is a weak fallback:
 0.5 → 0.25 only brings the bar to ~58 COM and makes 2.6% of honest accounts lose more than 10%
 (`--stage rt2 --part tiermult`).
 
@@ -120,16 +122,16 @@ flooding rings and camouflaged sybil farms fall 42–62% at δ = 0.7 against 51�
 
 ## 4. Ballot editing behavior
 
-**Question.** If nobody edits, real-data top-1% is 16.8% (v0.3); if everyone edits like a fan, it is
-20.5% (REDTEAM_1 H2). Where between those do real users land?
+**Question.** If nobody edits, real-data top-1% is 16.8% (v0.3; 16.85% under v0.4); if everyone
+edits like a fan, it is 20.5% (REDTEAM_1 H2). Where between those do real users land?
 
 **Protocol.** Instrument the Phase 2 client (aggregate only): share of voters who open the
 ballot, share who change it, and the shape of the change (drop one author, concentrate on
 favorites). Feed the measured mix into `hive_replay run --rule v0.3 --set ballot_fans=true` on a
 matching share of voters (needs a small extension: a per-voter edit probability).
 
-**Decision.** If the projected per-person top-1% is above 15%, choose between δ (§3) and the
-per-author cap (REDTEAM_2 step 4) using the real-data sweep.
+**Decision.** If the projected per-person top-1% is above 17% (gate 1, SPEC §14.1; population
+§16.2), choose between δ (§3) and the per-author cap (REDTEAM_2 step 4) using the real-data sweep.
 
 ## 5. Client usability
 

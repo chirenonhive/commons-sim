@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from commons_sim.clustering import louvain_det
+
 
 @dataclass
 class Params:
@@ -80,6 +82,9 @@ class Params:
     # REDTEAM_2 (sparse rings): also flag clusters whose insularity exceeds this, whatever their coverage
     # (0 = off). Sparse content-free rings keep coverage low by liking only a few members each.
     ring_insularity_alone: float = 0.0
+    # Partition algorithm for ring detection: "igraph" (seeded igraph multilevel, every result up to
+    # red team 2) or "louvain_det" (SPEC §5c deterministic Louvain, rule v0.4 and the chain)
+    ring_partition: str = "igraph"
     seed: int = 0
 
     @property
@@ -568,10 +573,7 @@ class CommonsEngine:
         nodes = np.unique(np.concatenate([und.index.get_level_values(0), und.index.get_level_values(1)]))
         src = np.searchsorted(nodes, und.index.get_level_values(0))
         dst = np.searchsorted(nodes, und.index.get_level_values(1))
-        g = ig.Graph(n=len(nodes), edges=list(zip(src.tolist(), dst.tolist())))
-        ig.set_random_number_generator(random.Random(p.seed))
-        part = g.community_multilevel(weights=und.to_numpy(dtype=float).tolist())
-        comms = [set(nodes[c].tolist()) for c in part]
+        comms = [set(nodes[c].tolist()) for c in self._partition(len(nodes), src, dst, und.to_numpy())]
         m, flagged = self._level_multipliers(comms, win, v, a)
         if p.ring_mutual_pass:
             # second pass on reciprocated pairs only: one-way likes (into a real community, or by
@@ -587,14 +589,26 @@ class CommonsEngine:
             mu = mu[mu >= p.ring_min_edge_likes]
             if len(mu):
                 mn = np.unique(np.concatenate([mu.index.get_level_values(0), mu.index.get_level_values(1)]))
-                g2 = ig.Graph(n=len(mn), edges=list(zip(np.searchsorted(mn, mu.index.get_level_values(0)).tolist(),
-                                                        np.searchsorted(mn, mu.index.get_level_values(1)).tolist())))
-                ig.set_random_number_generator(random.Random(p.seed))
-                part2 = g2.community_multilevel(weights=mu.to_numpy(dtype=float).tolist())
+                part2 = self._partition(len(mn), np.searchsorted(mn, mu.index.get_level_values(0)),
+                                        np.searchsorted(mn, mu.index.get_level_values(1)), mu.to_numpy())
                 m2, fl2 = self._flag_clusters([set(mn[c].tolist()) for c in part2], win, v, a, cov_mode="liked")
                 m = np.minimum(m, m2)
                 flagged += [{**f, "mutual_pass": True} for f in fl2]
         return m, flagged
+
+    def _partition(self, n: int, src: np.ndarray, dst: np.ndarray, w: np.ndarray) -> list:
+        """Communities (lists of node indices) of the undirected graph on nodes 0..n-1, node i being
+        the i-th smallest account id. "louvain_det" is the spec's algorithm (SPEC §5c,
+        clustering.py); "igraph" reproduces every result published before it."""
+        if self.p.ring_partition == "louvain_det":
+            lab = louvain_det(n, src, dst, w.astype(np.int64))
+            order = np.argsort(lab, kind="stable")
+            return np.split(order, np.flatnonzero(np.diff(lab[order])) + 1)
+        if self.p.ring_partition != "igraph":
+            raise ValueError(self.p.ring_partition)
+        g = ig.Graph(n=n, edges=list(zip(src.tolist(), dst.tolist())))
+        ig.set_random_number_generator(random.Random(self.p.seed))
+        return list(g.community_multilevel(weights=w.astype(float).tolist()))
 
     def _level_multipliers(self, comms: list, win: pd.DataFrame, v: np.ndarray, a: np.ndarray):
         p = self.p

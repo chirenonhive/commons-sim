@@ -19,6 +19,7 @@ ring_min_size = 3
 ring_insularity = 0.7
 ring_coverage = 0.5
 ring_floor = 0.2
+ring_partition = "igraph"    # partition for ring detection; "louvain_det" = SPEC §5c deterministic Louvain (v0.4)
 discovery_share = 0.0        # v0.1 removes monetary discovery rewards (SPEC §7)
 discovery_max_likers = 20
 discovery_min_confirmers = 3
@@ -51,8 +52,10 @@ decay_half_life_days = 20.79
 decay_horizon_days = 60.0
 # v0.3 = v0.2 + fixes adopted after red team 1 (REDTEAM_1.md, "Decisions taken")
 v03 = { ballot_envelope = true, author_min_tier = 1, person_keyed = true, ring_member_mode = "split", delta = 0.6 }
-# v0.4 = v0.3 + fixes adopted after red team 2 (REDTEAM_2.md, "Decisions taken")
-v04 = { ring_mutual_pass = true, person_single_budget = true }
+# v0.4 = v0.3 + fixes adopted after red team 2 (REDTEAM_2.md, "Decisions taken"), with ring detection
+# on the spec's deterministic Louvain (SPEC §5c; red team 2 measured the same rules on seeded igraph,
+# rule name v0.3-rt2)
+v04 = { ring_mutual_pass = true, person_single_budget = true, ring_partition = "louvain_det" }
 seed = 0
 
 [world]             # synthetic population (src/commons_sim/synthetic.py)

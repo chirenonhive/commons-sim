@@ -1,5 +1,9 @@
 # Commons reward mechanism — specification v0.1
 
+> **The normative rule is now [SPEC_v0.4.md](SPEC_v0.4.md)** (consolidated v0.4, fixed point, with
+> payout and clustering test vectors). This file is the design record: v0.1 and every amendment,
+> with the reasons and measurements behind each rule.
+
 Status: Phase 0 draft, Dec 2026. Scope: the Creator Pool (like weights, pair decay,
 budget normalization, ring detection, discovery rewards, post-age decay, reputation).
 Tips, subscriptions, juries, governance and storage are out of scope here except where
@@ -108,7 +112,7 @@ count; they count half as much on the reciprocated part.
 
 **5b. Cluster insularity and coverage.** Build an undirected graph whose edges are pairs
 with at least `ring_min_edge_likes` (2) likes in either direction, weighted by like count.
-Partition it with Louvain (fixed seed for determinism). For every community c with at
+Partition it with the deterministic Louvain algorithm of §5c. For every community c with at
 least `ring_min_size` (3) members:
 
 ```
@@ -134,6 +138,49 @@ m_cluster = max(ring_floor, 1 − (I_c − ring_insularity) / (1 − ring_insula
 applied to likes where both voter and author are in c. Otherwise m_cluster = 1.
 
 Final like weight: `w'(v, p) = w(v, p) · m_pair · m_cluster`.
+
+**5c. Partition algorithm (normative; added with rule v0.4, §16.6).** Every implementation must
+produce exactly the partition below; the reference is `src/commons_sim/clustering.py` and the test
+vectors in `vectors/clustering/` (graph in, partition out, plus the partition after each level).
+
+*Input graph.* Nodes are the accounts with at least one edge, numbered 0..n−1 in ascending account
+id. For the main pass (§5b), c(v→a) is the number of distinct posts by a that v liked in the ring
+window, counting only likes that can carry weight: the voter is T > 0 and the primary account of
+its person (§14 item 3), the author is not the voter's person, and the like is the voter's first on
+that post. The pair {v, a} is an edge with weight c(v→a) + c(a→v) if that
+sum is at least `ring_min_edge_likes`. For the reciprocal pass (§15.1), the pair is an edge only if
+both c(v→a) and c(a→v) are positive, with the same weight and threshold. Weights are integers.
+
+*Quantities.* k_i is the sum of the weights of node i's edges, a self-loop counted twice;
+2m is the sum of all k_i and does not change between levels; tot_C is the sum of k_i over the
+nodes in community C. All arithmetic is exact integer arithmetic (64-bit signed suffices while
+2m < 3.03·10⁹; above that use 128 bits). No floating point and no randomness anywhere.
+
+*One level.*
+
+1. Every node starts in its own community; the community's id is the node's index.
+2. Passes: visit i = 0, 1, …, n−1 in that order. For each i, let D be its community; remove i from
+   D (tot_D −= k_i). For D and for every community C that holds a neighbour of i (the self-loop
+   is not a neighbour), compute k_iC, the sum of the weights of i's edges into C, and
+   `score(C) = 2m · k_iC − k_i · tot_C`. If score(D) equals the maximum score, i stays in D;
+   otherwise i joins the community with the maximum score, the one with the smallest id if
+   several tie. Add i back (tot += k_i for the community it ends in).
+3. Repeat passes until a whole pass moves no node.
+4. If the level moved no node at all, the algorithm ends.
+5. Otherwise aggregate: renumber the communities 0..K−1 in ascending order of their smallest
+   node index; each becomes one node of the next level's graph. The weight between two new nodes
+   is the sum of the weights of the edges between their members; a new node's self-loop weight is
+   the sum of its members' self-loop weights plus the weights of the edges inside it. Run the
+   next level on that graph.
+
+*Output.* Each account's community is the one its node ends in after the last level; communities
+are numbered by their smallest account id. score(C) is 2m² times the modularity gain of moving i
+into C, so every move strictly raises modularity and the algorithm terminates.
+
+This is Louvain (Blondel et al., 2008) with every free choice fixed. It replaces the seeded
+igraph implementation used for every result before rule v0.4; on the real like graph its
+modularity is within 1% of igraph's (0.361 vs 0.363 and 0.378 vs 0.375 on two 30-day windows),
+and it runs in about 1.5 s per window.
 
 ## 6. Interaction graph and distance
 
@@ -281,6 +328,8 @@ Measured values are in RESULTS.md and THREAT_MODEL.md.
   refuse. Pair decay and the per-author cap only force the buyer to use many sellers.
   This is the largest open problem and blocks Phase 1. Chosen direction: private,
   receipt-free weekly ballots (PRIVATE_ALLOCATION.md, v0.2 proposal).
+  *Superseded by §16.1: the direction is decided; whether sellers defect is tested in Phase 2
+  (TESTING_PLAN.md §1), and the tally circuit is a Phase 1 spike. It no longer blocks Phase 1.*
 - **Rings of real creators keep a small gain** (+6–15% over honest behavior). Their
   organic audience keeps them below the insularity threshold, so only pair decay and the
   reciprocity discount apply.
@@ -319,8 +368,8 @@ Decided by Yan, Dec 2026, from [REDTEAM_1.md](REDTEAM_1.md). Rule name `v0.3` in
    core alone, and the core's internal likes get the core's multiplier. Members who only like
    (receive nothing from inside) get the multiplier of the full community, tested with them
    counted. Pure likers can therefore no longer push an honest community over the thresholds
-   (griefing: niche −41% → +26%), while star-shaped sybil farms stay caught. Measured honest
-   cost: none.
+   (griefing: niche −41% → +11% under v0.3, +26% at δ = 0.8), while star-shaped sybil farms stay
+   caught. Measured honest cost: none.
 5. **First like only, permanently.** "Only the first like by v on p counts" needs a permanent
    (voter, post) set; the Phase 0 engine forgets after 37 days (REDTEAM_1 L2; the engine is kept
    as is so Phase 0 numbers reproduce).
@@ -412,6 +461,10 @@ bound). Where the simulator can check a rule, the check is named. Details and me
      to this deterministic variant before its results are used as reference;
    - a cluster is flagged only if it passes the §5b test in the deterministic partition; there is
      no second run.
+   - *Done for rule v0.4 (§5c, §16.6):* the algorithm is specified exactly in §5c (integer scores,
+     so no floating-point tolerance is needed, which replaces the 1e-7 stopping threshold above),
+     implemented in `clustering.py`, checked against an independent implementation in the tests,
+     and published as test vectors in `vectors/clustering/`.
 
 ### 14.1 Exit gates (replaces §10 for v0.3; M5)
 
@@ -421,11 +474,14 @@ bound). Where the simulator can check a rule, the check is named. Details and me
    reached 15% without a large honest cost.* Hive has no personhood, so the replay reports the per-account
    figure and the pen-name split test (`--split top1:5`): the owners' share must not rise by
    more than 1 percentage point when top authors split into pen-names (v0.3: +0.2).
+   Population (§16.2): every person whose posts received at least one vote in the window,
+   including those who earn nothing under the rule measured.
 2. **Farming, as attacker gain against its honest twin.** Every attack in the battery
    (`--stage v03`, `--stage rt2`) has a break-even cost per extra account and year below the Tier 1
-   price Phase 1 commits to (~84 COM a year, §15.3), and every attack that needs no extra accounts
-   gains under 5% over its twin. Literal comparisons against reference accounts are no longer
-   a gate (an attacker with weaker content looks like a loser and passes).
+   price Phase 1 commits to (~84 COM a year, §15.3; 16% of the mean yearly pool per account,
+   §16.3), and every attack that needs no extra accounts gains under 5% over its twin. Literal
+   comparisons against reference accounts are no longer a gate (an attacker with weaker content
+   looks like a loser and passes). *Phase 0 closed with named exceptions to this gate (§16.1).*
 3. **False positives, synthetic and real.** Synthetic: honest accounts lose under 5% of their
    income to ring detection, the niche community under 20%. Real data: the replay reports the
    pool share moved by ring rules and every flagged cluster above 20 members. Phase 0 can't label
@@ -438,23 +494,26 @@ bound). Where the simulator can check a rule, the check is named. Details and me
 
 ## 15. v0.4 amendments (after red team 2)
 
-Rule `v0.4` = v0.3 plus the decisions below (`configs/default.toml` `[engine] v04`,
-`--rule v0.4` in both the synthetic harness and the replay). Measurements: REDTEAM_2.md, where the
-package was measured as `v0.3-rt2` (identical parameters, checked by
-`test_v04_is_the_measured_candidate_package`).
+Rule `v0.4` = v0.3 plus the decisions below (`configs/default.toml` `[engine] v04`; rule name
+`v0.4` in the synthetic engine, `make_engine`, and `--rule v0.4` in the replay; the synthetic
+stages have no `--rule` flag). Measurements: REDTEAM_2.md, where the package was measured as
+`v0.3-rt2` on seeded igraph; v0.4 adds only the deterministic partition of §5c (§16.6), which
+changes no synthetic result and moves 0.0014% of the real-data pool
+(`test_v04_is_the_measured_candidate_package_on_the_spec_partition`).
 
 1. **Reciprocal ring pass** (`ring_mutual_pass`; REDTEAM_2 H2). After §5b, ring detection runs a
    second time on a graph built from *reciprocated* likes only: an edge {v, a} exists when v liked a
    and a liked v in the window, weighted by the likes in both directions, kept if the weight is at
-   least `ring_min_edge_likes`. It is partitioned with the same algorithm (§14 item 8) and tested with
+   least `ring_min_edge_likes`. It is partitioned with the same algorithm (§5c) and tested with
    the same thresholds, except that coverage counts only member posts that received a like from
    inside the cluster (posts nobody inside liked can't dilute it). Membership is split as in §13.4.
    Each like gets the lower of its two multipliers. One-way likes can neither merge a ring into a
    real community nor pull an honest community over the thresholds.
    Measured: a ring hidden inside a real community −77% (13.0 → 2.9 COM/week at 10,000 COM);
    flooding rings (REDTEAM_1 M3) flagged in 6.3 of 8 epochs; no attack in the battery gains more;
-   honest cost 0 in the synthetic world; real data: 3 of 13,922 authors lose more than 10%, 0.001%
-   of the pool moves, top-1% unchanged (16.85%).
+   honest cost 0 in the synthetic world; real data: 3 of 13,922 authors lose more than 10%, the
+   absolute changes per author sum to 0.001% of the pool (0.0005% moves from losers to gainers),
+   top-1% unchanged (16.85%).
 2. **One voting budget per person** (`person_single_budget`; §14 item 3, REDTEAM_2 M1) is now part
    of the rule, not only of the spec text.
 3. **Tier 1 price bar: ~84 COM per account per year** (replaces ~22, §13.1). Set by paid Tier 1 alts
@@ -463,7 +522,8 @@ package was measured as `v0.3-rt2` (identical parameters, checked by
    per-voucher limit and a bond per vouch slashed on a proven sybil, sized with the cost model
    (`python -m commons_sim.personhood`) from the measured Tier 2 cost and detection rate
    (TESTING_PLAN.md §2). Tier 1's reward multiplier stays 0.5 (0.25 only lowers the bar to ~58 COM
-   and costs 2.6% of honest accounts more than 10%).
+   and costs 2.6% of honest accounts more than 10%). Phase 1 carries this bar in pool-relative
+   units (§16.3).
 4. **Gate 1 restated** (§14.1 item 1): under 17% and under half of Hive's. v0.4 per account:
    16.85%, a 0.15-point margin; δ = 0.5 (16.26%) is the measured fallback if the per-person
    figure comes out higher.
@@ -472,4 +532,78 @@ package was measured as `v0.3-rt2` (identical parameters, checked by
 
 Still open after v0.4 (REDTEAM_2): gate 2 is not met by burst rings (+10.8% every 5 weeks) and
 like-buying from real humans (+292%, answered by seller defection, TESTING_PLAN.md §1); everything
-"priced by Tier 1" depends on Phase 1 actually reaching item 3's price.
+"priced by Tier 1" depends on Phase 1 actually reaching item 3's price. The Phase 0 review found two
+more gate 2 misses at 200,000 COM (camouflaged ring +5.7%, ballot ring +6.5%); §16.1 lists them all.
+
+## 16. Phase 0 close-out (decisions after the Phase 0 review)
+
+Decided by Yan, Dec 2026, from [PHASE0_REVIEW.md](PHASE0_REVIEW.md). No rule changes: v0.4 stays
+the rule. This section fixes how the gates are read and what carries into Phase 1.
+
+1. **Gate 2 is accepted with named exceptions.** Phase 0 closes with gate 2 (§14.1 item 2)
+   failing for the attacks below. Each is carried as a known risk with the place where it is
+   tested next. None can be fixed with a lever Phase 0 has left: δ is already 0.6, the reciprocal
+   ring pass doesn't change them, and a hard income cap is ruled out.
+
+   | Attack (gain over the honest twin, synthetic, mean of 3 seeds) | 10,000 COM | 200,000 COM | Tested next |
+   | --- | --- | --- | --- |
+   | Like-buying from real humans: click farm / community members / pool + warm-up | +291.5% / +159.3% / +123.9% | same | Seller defection, TESTING_PLAN.md §1 (Phase 2) |
+   | Burst ring, every 5 weeks | +10.8% | +16.3% | Attack battery on every release (§14.1 item 4); Phase 2 "farm us" contest |
+   | Burst ring, every 8 / 12 weeks | +8.6% / +7.6% | +12.8% / +11.0% | Same |
+   | Camouflaged ring | +4.0% (passes) | +5.7% | Same |
+   | Ballot ring (9 members, one-way tournament) | +3.7% (passes) | +6.5% | Same |
+
+   All figures are rule v0.4 on the deterministic partition, both capitals (`--stage v04`,
+   `attacks_v04.csv`, §16.6); they equal the v0.3 and v0.3-rt2 figures quoted before. The
+   content-free ring is just under the line at 200,000 (+4.96%). The priced half of the
+   gate holds by construction: the bar (item 3) is set by the worst priced attack (H1, 84.0 COM a
+   year), so it holds only if Phase 1 reaches that price.
+2. **Gate 1 population.** "Top 1% of persons" is computed over every person (in the replay, every
+   account) whose posts received at least one vote in the window, including those who earn nothing
+   under the rule measured. This is the population of `hive_replay summary` (13,922 authors;
+   v0.4: 16.85%). `hive_replay splitsum` now also reports it (`*_voted` keys; its older keys count
+   earning accounts only, 15.94% for v0.3, and are kept so published figures reproduce). Pen-name
+   split test on this population (`rt_v03_pen_top1` under v0.3, `v0.4_pen_top1` under v0.4, same
+   result): the owners' per-person top-1% goes from 16.85% to 17.05% (+0.20 points, limit +1). The
+   split test passes, but under this attack the per-person figure is 0.05 points above 17%. The
+   margin is thin, and δ = 0.5 (16.26%, §15.4) stays the measured fallback.
+3. **Tier 1 price bar in pool-relative units.** The ~84 COM bar (§15.3) is in the synthetic world's
+   units, where the pool is 10 COM per account per week (521 COM per account per year). Attack
+   income scales linearly with the pool, so Phase 1 carries the bar as: **one Tier 1 account must
+   cost an attacker at least 16% of the mean yearly Creator Pool per account**, P_year / N, with N
+   the accounts that liked or posted at least once in the year (every synthetic account does).
+   Earlier bars convert the same way: ~22 COM ≈ 4%, ~7 COM ≈ 1.3%. The conversion assumes the live
+   network's activity mix resembles the synthetic world's (the H1 alts' gain depends on their
+   share of all spent voting budget); the Phase 2 testnet re-measures the H1 break-even on real
+   activity.
+4. **Poll registration.** §14 item 5 is normative: a voter joins the poll with a message signed by
+   the account key, not anonymously. PRIVATE_ALLOCATION.md no longer says otherwise.
+5. **New whitepaper.** [Whitepaper v2](<Commons A Social Blockchain Built on Hive's Lessons v2.md>)
+   describes the design as it stands after Phase 0 and replaces v1 as the project's description.
+   v1 stays unchanged as the document Phase 0 was measured against.
+6. **Deterministic clustering: done** (§14 item 8). The partition algorithm is specified exactly
+   in §5c, implemented in `src/commons_sim/clustering.py`, and published as test vectors in
+   `vectors/clustering/` (10 graphs, graph in, partition out). The tests check them against a
+   second, independent implementation of the §5c text. Rule v0.4 now runs on it
+   (`ring_partition = "louvain_det"` in `[engine] v04`); every earlier rule keeps seeded igraph so
+   published results reproduce, and the seeded-igraph v0.4 replay is kept as
+   `results/hive/v0.4_heuristic_igraph`. Re-measured on the deterministic partition:
+   - synthetic (`--stage v04`, 51 attack settings × 3 seeds, both capitals, against the same rules
+     on igraph): all 153 result rows identical in every column, flagged-cluster counts included;
+     honest world identical, gate 3 unchanged (honest accounts lose 0.71% to ring rules, the
+     niche 9.5%);
+   - real data (`v0.4_heuristic`): top-1% 16.85% (unchanged to four decimals); 2 of 13,922
+     authors change by more than 1% (one gains 10.7%, the largest loss is 0.6%); 0.0014% of the
+     pool moves; flagged clusters differ in 14 of 52 epochs: in 10 the largest flagged cluster
+     differs by one member, in 4 a small cluster (4–8 members) is drawn differently. The 259-account
+     cluster of `flagged` still loses 51.4% (`flagged_impact_v04.json`);
+   - pen-name split under v0.4 (`v0.4_pen_top1`): owners 17.05% (item 2).
+7. **Consolidated spec: done.** [SPEC_v0.4.md](SPEC_v0.4.md) states rule v0.4 completely, in
+   exact integer fixed point (truncating division, post age floored to whole hours with a published
+   table, δⁿ by repeated truncating multiplication, a published `rep_drift` constant, remainder
+   carried, first like forever). Reference implementation `src/commons_sim/reference.py`; 17 payout
+   vectors in `vectors/payout/`. The float engine (rule v0.4) matches the reference within 10⁻⁹
+   on the 15 vectors it can run; the other 2 cover its known differences (first like forgotten
+   after ~37 days, no remainder carry). Writing it out exposed two interface points recorded in
+   SPEC_v0.4 §8 and §14: the ring multipliers are per (voter, author) pair, so the tally circuit
+   applies them; and the reputation rule's confirmer count depends on private ballots.

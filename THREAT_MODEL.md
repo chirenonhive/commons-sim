@@ -73,7 +73,7 @@ sybil farms under v0.1). The whitepaper's Tier 1 (no vouch limit) costs about no
 margin, so Phase 1 needs a vouch limit and bond. See below.
 
 Honest cost of v0.3 (δ = 0.6): Tier 0 authors earn no pool income (15% of honest synthetic
-accounts); niche community −4.5% against v0.1; on real data top-1% 16.8% (gate 15%), and 8.8% of
+accounts); niche community −4.5% against v0.1; on real data top-1% 16.8% (gate 17% since v0.4), and 8.8% of
 authors lose more than 10% against δ = 0.8, mostly top earners with loyal repeat likers.
 
 ## Red team 2 (attacks on v0.3) and v0.4
@@ -86,26 +86,50 @@ Details: [REDTEAM_2.md](REDTEAM_2.md). Synthetic gain over the honest twin at 10
 | Ring hidden inside a real community (one-way likes into it) | **Reduced** by the reciprocal ring pass adopted in **v0.4**: 13.0 → 2.9 COM/week, honest community untouched |
 | Tier 1 with unlimited vouches per voucher | **Open (analytical)**: marginal price about zero; Phase 1 needs a vouch limit and bond (TESTING_PLAN.md §2) |
 | Pen-names each voting with the person's budget | **Closed** in v0.4 (one voting budget per person, §14 item 3) |
-| Seed-dependent flagging of small clusters | **Closed in spec** (§14 item 8, deterministic algorithm); the simulator still uses seeded igraph |
+| Seed-dependent flagging of small clusters | **Closed**: deterministic algorithm specified (SPEC §5c), implemented and shipped with test vectors; rule v0.4 runs on it (§16.6) |
 | Stake hopped between accounts within an epoch | **Closed in spec** (§14 item 2, minimum stake over the epoch) |
 | Sybils that post and are liked by the main account | **Priced**: +3.1%, 11.9–12.2 COM per sybil per year |
 | Concentration gate | **Restated** in v0.4 as under 17% and under half of Hive's (15% wasn't reachable; δ = 0.5 gives 16.3%, the per-author cap doesn't bind). v0.4: 16.85% per account |
 
+## Phase 0 close-out (SPEC §16)
+
+Phase 0 closed with gate 2 accepted under named exceptions (Yan, after
+[PHASE0_REVIEW.md](PHASE0_REVIEW.md)). Gain over the honest twin, synthetic:
+
+| Attack | 10,000 COM (v0.4) | 200,000 COM (v0.4) | Status |
+| --- | --- | --- | --- |
+| Like-buying from real humans | +124% to +292% | same | **Open, carried**: seller defection is tested in Phase 2 (TESTING_PLAN.md §1) |
+| Burst ring (every 5 / 8 / 12 weeks) | +10.8% / +8.6% / +7.6% | +16.3% / +12.8% / +11.0% | **Open, carried**: attack battery on every release, Phase 2 contest |
+| Camouflaged ring | +4.0% | +5.7% | **Open at 200k, carried** (5.2 COM a week for five accounts) |
+| Ballot ring (one-way tournament) | +3.7% | +6.5% | **Open at 200k, carried** (11.4 COM a week for nine accounts) |
+
+Gate 1 is measured over every author who received a vote, earning or not (SPEC §16.2); the
+pen-name split test on that population puts owners at 17.05% (+0.20 points), so the margin
+under 17% is thin. The Tier 1 bar is carried into Phase 1 as 16% of the mean yearly pool per
+account (SPEC §16.3).
+
 ## What would change the verdict
 
-- If personhood can be bought for less than ~7 COM per account per year, sybil farms (#5,
-  #6) become profitable. Phase 1 must price Tier 1 above that, or lower Tier 1's
-  multiplier.
-- Like buying (#9) has no in-protocol fix in v0.1. Candidate fixes for v0.2, each needing
-  simulation before adoption:
-  1. a small seller-side stake per like, slashed when a jury upholds a "paid engagement"
-     flag (makes selling cost something);
-  2. weight likes from accounts with no history in the author's neighborhood lower,
-     ramping up with repeat engagement (hurts honest reach, so needs a measured
-     trade-off);
-  3. publish per-author "unrelated first-like" statistics so filter lists and juries can
-     spot bought spikes.
-- Discovery rewards are dropped for good: bots will always beat human curators on speed.
+Current as of v0.4 (the v0.1-era version of this list is in git history).
+
+- **Tier 1 cheaper than the bar.** If a Tier 1 account costs an attacker less than ~84 COM a
+  year in the synthetic world's units (16% of the mean yearly pool per account, SPEC §16.3),
+  paid alts that like each other (REDTEAM_2 H1) become profitable, and below 8–22 COM so do
+  paid pen-names and paid alts liked by their owner. Phase 1 must ship a vouch limit and a bond
+  per vouch (TESTING_PLAN.md §2).
+- **Sellers who deliver.** Like-buying from real humans (+292%) is answered only by sellers
+  defecting in their private ballots. If more than half deliver (TESTING_PLAN.md §1), private
+  ballots don't pay for their complexity and the like-buying options in LIKE_BUYING.md come back.
+- **The tally can't be proven at weekly scale.** If collaborative proving fails the Phase 1 spike,
+  the fallback is post-epoch joint decryption: any 6 committee members can read the ballots
+  after the epoch closes, so receipt-freeness then also depends on the committee not selling them.
+- **Clustering that differs between implementations.** The deterministic algorithm (SPEC §5c)
+  and its test vectors exist; the risk is now an implementation that doesn't run them. Phase 1's
+  x/rewards must pass `vectors/clustering/` exactly.
+- **Per-person concentration above 17%.** The per-account figure has a 0.15-point margin; if real
+  persons hold more than one author account more often than the replay assumes, δ = 0.5 is the
+  measured fallback.
+- Discovery rewards stay dropped for good: bots will always beat human curators on speed.
 
 ## Out of scope for Phase 0 (pointers)
 

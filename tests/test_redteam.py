@@ -153,7 +153,7 @@ def test_fix_rules_build_engines(rule):
     base, ov = FIX_RULES[rule]
     for k, v in ov.items():
         assert getattr(eng.p, k) == v
-    assert (eng.p.ballot_max_authors > 0) == (base in ("v0.2", "v0.3"))  # v0.3 builds on v0.2's ballots
+    assert (eng.p.ballot_max_authors > 0) == (base in ("v0.2", "v0.3", "v0.4"))  # v0.3/v0.4 build on v0.2's ballots
 
 
 def test_author_min_tier_drops_tier0_authors():
