@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -161,7 +162,8 @@ def hive_section(tags: list[str]) -> str:
     if not (hv / "baseline.json").exists():
         return "## Hive replay\n\nNot run yet.\n"
     base = json.loads((hv / "baseline.json").read_text())
-    stats = json.loads(Path("data/prepared/stats.json").read_text()) if Path("data/prepared/stats.json").exists() else {}
+    sp = Path("data") / os.environ.get("COMMONS_PREP", "prepared") / "stats.json"
+    stats = json.loads(sp.read_text()) if sp.exists() else {}
     parts = ["## Hive replay (real data)\n"]
     if stats:
         parts.append("Data: " + ", ".join(f"{k} = {v:,}" for k, v in stats.items()) + "\n")

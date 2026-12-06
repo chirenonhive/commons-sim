@@ -35,7 +35,12 @@ from .metrics import gini, top_share
 
 DATA = Path(os.environ.get("COMMONS_DATA", "data"))
 RAW = DATA / "raw"
-PREP = DATA / "prepared"
+# Prepared data directory. `prepare` now times likes, posts and follows from block timestamps
+# (data/raw/block_times.parquet, `hive_fetch --block-times`). Every published result up to 65b56f2 was
+# computed on data/prepared built the old way (block height x 3 s, which drifts 26.6 h behind real
+# time over the window); keep that directory to reproduce them, and prepare block-time data into
+# another one: COMMONS_PREP=prepared_bt. Measured effect on v0.4: top-1% share 16.837% -> 16.824%.
+PREP = DATA / os.environ.get("COMMONS_PREP", "prepared")
 VESTS_PER_HP = 352_862_890_101.684642 / 220_451_289.054  # dynamic global properties, 2026-12-02
 BLOCK_SECONDS = 3.0
 
@@ -45,24 +50,51 @@ def _window():
     return pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC"), int(b0), int(b1)
 
 
+def _block_anchors() -> pd.DataFrame:
+    """Every 1,000th block's timestamp (`hive_fetch --block-times`), as seconds from the window start.
+    Hive misses some block slots, so height x 3 s runs 26.6 h behind real time by the window's end."""
+    start = _window()[0]
+    bt = pd.read_parquet(RAW / "block_times.parquet")
+    ts = (pd.to_datetime(bt.created_at).dt.tz_localize("UTC") - start).dt.total_seconds()
+    return pd.DataFrame({"num": bt.num.to_numpy(np.int64), "ts": ts.to_numpy(float)})
+
+
+def block_days(blocks) -> np.ndarray:
+    """Real time of each block in days from the window start: linear between anchors, 3 s per block
+    outside them (follows made before the window)."""
+    a = _block_anchors()
+    num, ts = a.num.to_numpy(float), a.ts.to_numpy()
+    b = np.asarray(blocks, dtype=float)
+    d = np.interp(b, num, ts)
+    lo, hi = b < num[0], b > num[-1]
+    d[lo] = ts[0] + (b[lo] - num[0]) * BLOCK_SECONDS
+    d[hi] = ts[-1] + (b[hi] - num[-1]) * BLOCK_SECONDS
+    return d / 86400
+
+
 def load_follows(acc: pd.DataFrame, start=None) -> pd.DataFrame:
     """Follow edges among the replay's accounts (data/raw/follows.parquet, `hive_fetch --follows`) as
     engine follow intervals: t_on = creation day relative to the window start (negative = before it).
     Hive only keeps current follows, so removed follows are missing (SPEC §16.8)."""
     f = pd.read_parquet(RAW / "follows.parquet")
     ids = dict(zip(acc.name, acc.id))
-    _, _, b0, _ = _window()
     f = f[f.follower.isin(ids) & f.following.isin(ids)]
     return pd.DataFrame({"follower": f.follower.map(ids).to_numpy(), "following": f.following.map(ids).to_numpy(),
-                         "t_on": (f.block.to_numpy(dtype=float) - b0) * BLOCK_SECONDS / 86400})
+                         "t_on": block_days(f.block.to_numpy())})
 
 
 def prepare() -> None:
     PREP.mkdir(parents=True, exist_ok=True)
     start, end, b0, b1 = _window()
-    days_per_block = BLOCK_SECONDS / 86400
     con = duckdb.connect()
     con.execute("set preserve_insertion_order = false")
+    anchors = _block_anchors()  # noqa: F841 (read by duckdb below)
+    con.execute("""
+        create table bt as
+        select num, ts, lead(num) over (order by num) as num_next, lead(ts) over (order by num) as ts_next
+        from anchors""")
+    # real time in seconds from the window start of block column `b`, interpolated between anchors
+    secs = "(bt.ts + ({b} - bt.num) * coalesce((bt.ts_next - bt.ts) / (bt.num_next - bt.num), %s))" % BLOCK_SECONDS
     v = f"read_parquet('{(RAW / 'votes').as_posix()}/*.parquet')"
     print("accounts", flush=True)
     con.execute(f"""
@@ -72,8 +104,12 @@ def prepare() -> None:
         )""")
     print("posts", flush=True)
     con.execute(f"""
-        create table pk as
+        create table pk0 as
         select author, permlink, min(block) as first_block from {v} group by 1, 2""")
+    con.execute(f"""
+        create table pk as
+        select pk0.author, pk0.permlink, pk0.first_block, {secs.format(b='pk0.first_block')} as first_secs
+        from pk0 asof join bt on pk0.first_block >= bt.num""")
     rp = f"read_parquet('{(RAW / 'posts.parquet').as_posix()}')"
     con.execute(f"""
         create table cats as
@@ -83,7 +119,7 @@ def prepare() -> None:
         create table posts as
         select row_number() over (order by pk.author, pk.permlink) - 1 as post, a.id as author,
                coalesce(epoch(p.created) - epoch(timestamptz '{start.isoformat()}'),
-                        (pk.first_block - {b0}) * {BLOCK_SECONDS}) / 86400.0 as created,
+                        pk.first_secs) / 86400.0 as created,
                p.created is not null as created_known,
                coalesce(p.is_root, false) as is_root,
                coalesce(c.cat, -1) as category,
@@ -94,12 +130,13 @@ def prepare() -> None:
     print("likes", flush=True)
     con.execute(f"""
         create table likes as
-        select va.id as voter, p.post, ({'x.block'} - {b0}) * {days_per_block} as t,
-               cast(floor((x.block - {b0}) * {days_per_block} / 7) as integer) as epoch
-        from {v} x
-        join acc va on va.name = x.voter
-        join posts p on p.author_name = x.author and p.permlink = x.permlink
-        where x.rshares > 0""")
+        select voter, post, t, cast(floor(t / 7) as integer) as epoch from (
+            select va.id as voter, p.post, {secs.format(b='x.block')} / 86400.0 as t
+            from {v} x
+            asof join bt on x.block >= bt.num
+            join acc va on va.name = x.voter
+            join posts p on p.author_name = x.author and p.permlink = x.permlink
+            where x.rshares > 0)""")
     stats = con.execute(f"""
         select (select count(*) from {v}) as votes,
                (select count(*) from {v} where rshares < 0) as downvotes,
@@ -115,7 +152,7 @@ def prepare() -> None:
     con.execute(f"copy (select post, author, created, created_known, is_root, category from posts) "
                 f"to '{(PREP / 'posts.parquet').as_posix()}' (format parquet)")
     (PREP / "likes").mkdir(exist_ok=True)
-    con.execute(f"copy (select voter, post, t, epoch from likes where epoch >= 0 order by t) "
+    con.execute(f"copy (select voter, post, t, epoch from likes where epoch >= 0 and epoch < 52 order by t) "
                 f"to '{(PREP / 'likes').as_posix()}' (format parquet, partition_by (epoch), overwrite_or_ignore)")
 
     # Account attributes: creation day, authored anything, monthly own HP.

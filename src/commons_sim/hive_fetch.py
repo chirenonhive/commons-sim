@@ -237,7 +237,7 @@ def fetch_follows() -> None:
     was created. hafsql.follows holds the current follow state, so follows removed since are missing
     and follows still in place count from their creation block (SPEC_v0.4 §6.11 needs the state at
     each epoch start; this is the closest public approximation)."""
-    acc = pd.read_parquet(Path(os.environ.get("COMMONS_DATA", "data")) / "prepared" / "accounts.parquet")
+    acc = pd.read_parquet(Path(os.environ.get("COMMONS_DATA", "data")) / os.environ.get("COMMONS_PREP", "prepared") / "accounts.parquet")
     raw = pd.read_parquet(DATA / "accounts.parquet")[["name", "account_id"]]
     ids = raw[raw.name.isin(set(acc.name))].drop_duplicates("name")
     id2name = dict(zip(ids.account_id.astype(int), ids.name))
@@ -274,6 +274,24 @@ def fetch_follows() -> None:
     print(f"follows: {len(df)} edges among {len(all_ids)} accounts ({len(acc) - len(all_ids)} without an id)", flush=True)
 
 
+def fetch_block_times(step: int = 1000) -> None:
+    """Timestamps of every `step`-th block of the window (data/raw/block_times.parquet). Hive misses some
+    block slots, so block height x 3 s falls behind real time (about 27 h over the 12-month window);
+    hive_replay prepare interpolates like and follow times between these anchors."""
+    _, _, b0, b1 = (DATA / "window.txt").read_text().split()
+    b0, b1 = int(b0), int(b1)
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("set statement_timeout = 600000")
+        rows = _q(cur, "select b.num, b.created_at from generate_series(%s, %s, %s) g(n) "
+                       "join hafd.blocks b on b.num = g.n order by b.num", (b0, b1, step))
+        last = _q(cur, "select num, created_at from hafd.blocks where num = %s", (b1,))
+    df = pd.DataFrame(rows + [r for r in last if r[0] != rows[-1][0]], columns=["num", "created_at"])
+    df.to_parquet(DATA / "block_times.parquet", index=False)
+    span = (df.created_at.iloc[-1] - df.created_at.iloc[0]).total_seconds()
+    print(f"block_times: {len(df)} anchors, blocks {df.num.iloc[0]}..{df.num.iloc[-1]}, "
+          f"real {span / 86400:.3f} days vs {(df.num.iloc[-1] - df.num.iloc[0]) * 3 / 86400:.3f} at 3 s/block")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", default="2025-12-01")
@@ -282,7 +300,11 @@ def main(argv=None) -> None:
     ap.add_argument("--posts", action="store_true", help="only look up posts")
     ap.add_argument("--accounts", action="store_true", help="only fetch account data")
     ap.add_argument("--follows", action="store_true", help="only fetch follow edges (after hive_replay prepare)")
+    ap.add_argument("--block-times", action="store_true", help="only fetch block timestamps (every 1,000th block)")
     args = ap.parse_args(argv)
+    if args.block_times:
+        fetch_block_times()
+        return
     if args.posts:
         fetch_posts()
         return
