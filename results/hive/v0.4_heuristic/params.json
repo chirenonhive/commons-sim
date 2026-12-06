@@ -63,6 +63,7 @@
   "ring_mutual_pass": true,
   "ring_insularity_alone": 0.0,
   "ring_partition": "louvain_det",
+  "rep_follows": true,
   "seed": 0
  }
 }

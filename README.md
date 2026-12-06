@@ -53,6 +53,7 @@ uv run python -m commons_sim.hive_fetch --start 2025-12-01 --end 2026-12-01
 uv run python -m commons_sim.hive_fetch --posts
 uv run python -m commons_sim.hive_fetch --accounts
 uv run python -m commons_sim.hive_replay prepare
+uv run python -m commons_sim.hive_fetch --follows        # follow edges among the prepared accounts (rule v0.4)
 uv run python -m commons_sim.hive_replay baseline
 
 # Replays (~30 min each; run them in parallel)

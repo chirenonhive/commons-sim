@@ -100,11 +100,21 @@ def world_config(cfg: dict, **kw) -> WorldConfig:
     return WorldConfig(**w)
 
 
+def _give_follows(world, engines: dict) -> None:
+    """The synthetic follow graph is fixed at world creation; rules with `rep_follows` put it in G."""
+    fr, fo = np.nonzero(world.follow)
+    f = pd.DataFrame({"follower": fr, "following": fo, "t_on": -np.inf})
+    for en in engines.values():
+        if isinstance(en, CommonsEngine) and en.p.rep_follows:
+            en.set_follows(f)
+
+
 def simulate(wcfg: WorldConfig, rules, eng: dict, epochs: int, warmup: int, pool_per_account: float):
     """Run one world through several rule sets. Returns (world, {rule: per-account mean income per epoch})."""
     world = World(wcfg)
     pool = pool_per_account * world.N
     engines = {r: make_engine(r, world.accounts, eng) for r in rules}
+    _give_follows(world, engines)
     acc = {r: pd.DataFrame(0.0, index=world.accounts.index, columns=["author", "other"]) for r in rules}
     flagged = {r: 0 for r in rules}
     for e in range(epochs):
@@ -322,6 +332,7 @@ def receipt_job(args):
     world = World(world_config(cfg, strategy="buyer_pen", seed=seed, bribe_compliance=compliance, **wov))
     pool = ex["pool_per_account"] * world.N
     engines = {r: make_engine(r, world.accounts, cfg["engine"]) for r in rules}
+    _give_follows(world, engines)
     pens = [m for m in world.accounts_of("buyer_pen") if world.accounts.role[m] == "pen"]
     seller_pen = {sv: pens[j % len(pens)] for j, sv in enumerate(world.pool_sellers)}
     st = {r: dict(correct=0, total=0, delivered=0, false_pos=0, false_neg=0, sole=0, sole_correct=0) for r in rules}

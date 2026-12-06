@@ -64,7 +64,7 @@ from paying creators out of inflation. Hive users still raise the downvote and w
 
 **What Phase 0 measured.** On the same 71 million real Hive likes, Hive's actual payouts gave the
 top 1% of authors 34.5% of post rewards (55.6% counting accounts that route their payouts to
-protocol funds). Commons rules give them 16.85%, and the largest single author gets 0.25% instead
+protocol funds). Commons rules give them 16.84%, and the largest single author gets 0.25% instead
 of 3.06%. In a simulated world with adversaries, the attacks that dominate Hive stop paying: at
 10,000 COM of capital, self-voting gains +1.3% over behaving honestly (Hive rules: +28%), a ring of
 five real creators +2.8% (Hive: +15%), a camouflaged ring +4.0% (Hive: +10%), and a bot that likes
@@ -137,7 +137,9 @@ chain and pays fees; it does not buy editorial weight.
 - One-tap tips in COM or a bridged stablecoin (USDC over IBC), with no protocol cut.
 - Recurring subscriptions with subscriber-only posts (the Substrat.io model, built in at the
   protocol level).
-- Paid unlocks for single posts, and revenue splits between co-authors set at publish time.
+- Paid unlocks for single posts. Revenue splits between co-authors are set at publish time as the
+  post's beneficiaries: up to 8 accounts with fixed shares of what the post earns. A beneficiary's
+  own like on the post doesn't count.
 
 **2. Creator Pool (distributed weekly)**
 
@@ -270,8 +272,8 @@ protocol flags for that.
 **Reputation**
 
 - Starts at 1.0. Rises slowly with likes from distinct, unrelated verified accounts (at least 3
-  hops away in the interaction graph, with an established history). Capped at 1.5. Falls only
-  through upheld jury rulings.
+  hops away in the interaction graph of likes and follows, with an established history). Capped
+  at 1.5. Falls only through upheld jury rulings.
 - Drifts back toward 1.0 by 10% per month, so a past mistake does not follow someone forever.
 - Shown as a band (New, Regular, Trusted) rather than a precise score, to avoid score-chasing.
 

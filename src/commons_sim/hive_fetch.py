@@ -232,6 +232,48 @@ def fetch_accounts() -> None:
     bal.drop(columns="vests_raw").to_parquet(DATA / "vests_by_month.parquet", index=False)
 
 
+def fetch_follows() -> None:
+    """Follow edges among the accounts seen (data/prepared/accounts.parquet), with the block each follow
+    was created. hafsql.follows holds the current follow state, so follows removed since are missing
+    and follows still in place count from their creation block (SPEC_v0.4 §6.11 needs the state at
+    each epoch start; this is the closest public approximation)."""
+    acc = pd.read_parquet(Path(os.environ.get("COMMONS_DATA", "data")) / "prepared" / "accounts.parquet")
+    raw = pd.read_parquet(DATA / "accounts.parquet")[["name", "account_id"]]
+    ids = raw[raw.name.isin(set(acc.name))].drop_duplicates("name")
+    id2name = dict(zip(ids.account_id.astype(int), ids.name))
+    all_ids = sorted(id2name)
+    sql = """select f.follower_id, f.following_id, f.block_num from hafsql.follows f
+             where f.follower_id = any(%s::int[]) and f.following_id = any(%s::int[])"""
+
+    def batch_rows(chunk, depth=0):
+        """Fresh connection per batch; split it if the server keeps failing (long arrays can desync)."""
+        try:
+            with connect() as conn, conn.cursor() as cur:
+                cur.execute("set statement_timeout = '300s'")
+                cur.execute(sql, (chunk, all_ids))
+                return cur.fetchall()
+        except psycopg.Error as e:
+            if len(chunk) == 1:
+                print(f"  skip follower {chunk[0]}: {type(e).__name__}", flush=True)
+                return []
+            time.sleep(3)
+            mid = len(chunk) // 2
+            return batch_rows(chunk[:mid], depth + 1) + batch_rows(chunk[mid:], depth + 1)
+
+    rows = []
+    batch = 500
+    for i in range(0, len(all_ids), batch):
+        rows += batch_rows(all_ids[i : i + batch])
+        if (i // batch) % 10 == 0:
+            print(f"  follows {i + batch}/{len(all_ids)}: {len(rows)} edges", flush=True)
+    df = pd.DataFrame(rows, columns=["follower", "following", "block"])
+    df["follower"] = df.follower.map(id2name)
+    df["following"] = df.following.map(id2name)
+    df = df.drop_duplicates(["follower", "following"])
+    df.to_parquet(DATA / "follows.parquet", index=False)
+    print(f"follows: {len(df)} edges among {len(all_ids)} accounts ({len(acc) - len(all_ids)} without an id)", flush=True)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", default="2025-12-01")
@@ -239,12 +281,16 @@ def main(argv=None) -> None:
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--posts", action="store_true", help="only look up posts")
     ap.add_argument("--accounts", action="store_true", help="only fetch account data")
+    ap.add_argument("--follows", action="store_true", help="only fetch follow edges (after hive_replay prepare)")
     args = ap.parse_args(argv)
     if args.posts:
         fetch_posts()
         return
     if args.accounts:
         fetch_accounts()
+        return
+    if args.follows:
+        fetch_follows()
         return
     start = dt.datetime.fromisoformat(args.start).replace(tzinfo=dt.timezone.utc)
     end = dt.datetime.fromisoformat(args.end).replace(tzinfo=dt.timezone.utc)

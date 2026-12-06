@@ -1,0 +1,16 @@
+{
+ "accounts_split_owners": 136,
+ "extra_accounts": 680,
+ "top1_share_per_account": 0.10841160543874691,
+ "top1_share_per_owner": 0.16136952468820978,
+ "top1_share_base": 0.1594051642221592,
+ "voted_authors": 13922,
+ "top1_share_per_account_voted": 0.1158995322036871,
+ "top1_share_per_owner_voted": 0.17049674925701033,
+ "top1_share_base_voted": 0.168526118823376,
+ "owners_pool_share_base": 0.16355392520369852,
+ "owners_pool_share_split": 0.16541798349592168,
+ "owners_income_change_pct": 1.1397209146167375,
+ "owners_median_change_pct": -0.7936339026325123,
+ "owners_gaining_over_10pct_share": 7.352941176470589
+}

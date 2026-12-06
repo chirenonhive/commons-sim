@@ -12,9 +12,9 @@ The verdict below is the original v0.1 record. The rule changed twice after it (
 
 | Gate (SPEC §14.1) | Result for v0.4 | |
 | --- | --- | --- |
-| 1. Top 1% of persons < 17% and < half of Hive's (34.5%) | 16.85% per account over the 13,922 authors who received a vote; per person not measurable on Hive data; pen-name split test +0.20 points (limit +1) | **Pass per account**, thin margin |
-| 2. Attacks: priced ones break even below the Tier 1 bar, others gain < 5% over their twin | Like-buying +124% to +292%, burst rings +7.6% to +16.3%, camouflaged and ballot rings +5.7% / +6.5% at 200,000 COM | **Fail, accepted with named exceptions** (SPEC §16.1) |
-| 3. False positives | Synthetic: honest accounts lose 0.71% to ring rules, the niche community 9.5%. Real data (report): ring rules move 3.2% of the pool; the 259-account auto-vote cluster loses 51% | **Pass synthetic**; real data reported |
+| 1. Top 1% of persons < 17% and < half of Hive's (34.5%) | 16.84% per account over the 13,922 authors who received a vote; per person not measurable on Hive data; pen-name split test +0.19 points (limit +1) | **Pass per account**, thin margin |
+| 2. Attacks: priced ones break even below the Tier 1 bar, others gain < 5% over their twin | Like-buying +124% to +292%, burst rings +7.6% to +16.4%, camouflaged and ballot rings +5.8% / +6.6% at 200,000 COM | **Fail, accepted with named exceptions** (SPEC §16.1) |
+| 3. False positives | Synthetic: honest accounts lose 0.71% to ring rules, the niche community 9.5%. Real data (report): ring rules move 3.2% of the pool; the 259-account auto-vote cluster loses 52% | **Pass synthetic**; real data reported |
 | 5. Reproducible | 8-epoch v0.4 replay and two synthetic attacks re-run identically | **Pass** |
 
 Carried into Phase 1: the Tier 1 price bar (16% of the mean yearly pool per account, SPEC

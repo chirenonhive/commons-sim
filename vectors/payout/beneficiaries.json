@@ -1,0 +1,247 @@
+{
+ "name": "beneficiaries",
+ "description": "Author 4's post P1 lists beneficiaries 5 (25%) and 6 (10%, a Tier 0 account: it still receives, beneficiaries are a transfer); P2 has none. Account 7's post P3 lists author 4 for 50%. Beneficiary 5 likes P1 (invalid: a beneficiary can't like a post it is paid from) and P2 (valid); 4 likes P3 (invalid). `payouts` is each author's pool income; `received` is what every account is credited after the splits.",
+ "params": {
+  "epoch_s": "604800",
+  "tier_mult": [
+   "0",
+   "500000000000000000",
+   "1000000000000000000",
+   "1000000000000000000"
+  ],
+  "stake_unit": "1000000000000000000000",
+  "stake_cap": "4000000000000000000",
+  "delta": "600000000000000000",
+  "decay_window_s": "2592000",
+  "age_half_life_h": "720",
+  "full_likes": "20",
+  "per_author_cap": "250000000000000000",
+  "pair_discount": "500000000000000000",
+  "ring_window_s": "2592000",
+  "ring_min_edge_likes": "2",
+  "ring_min_size": "3",
+  "ring_insularity": "700000000000000000",
+  "ring_coverage": "500000000000000000",
+  "ring_floor": "200000000000000000",
+  "ballot_max_authors": "50",
+  "author_min_tier": "1",
+  "min_degree": "5",
+  "hub_degree": "1000",
+  "rep_gain": "2000000000000000",
+  "rep_min": "500000000000000000",
+  "rep_max": "1500000000000000000",
+  "rep_drift": "975715607956791434"
+ },
+ "accounts": [
+  {
+   "id": 0,
+   "person": 0,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 1,
+   "person": 1,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 2,
+   "person": 2,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 3,
+   "person": 3,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 4,
+   "person": 4,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 5,
+   "person": 5,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 6,
+   "person": 6,
+   "tier": 0,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 7,
+   "person": 7,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  }
+ ],
+ "epochs": [
+  {
+   "pool": "1000000000000000000000",
+   "posts": [
+    {
+     "id": 1001,
+     "author": 4,
+     "created": 0,
+     "beneficiaries": [
+      {
+       "account": 5,
+       "bps": 2500
+      },
+      {
+       "account": 6,
+       "bps": 1000
+      }
+     ]
+    },
+    {
+     "id": 1002,
+     "author": 4,
+     "created": 0
+    },
+    {
+     "id": 1003,
+     "author": 7,
+     "created": 0,
+     "beneficiaries": [
+      {
+       "account": 4,
+       "bps": 5000
+      }
+     ]
+    }
+   ],
+   "likes": [
+    {
+     "voter": 0,
+     "post": 1001,
+     "t": 3600
+    },
+    {
+     "voter": 0,
+     "post": 1002,
+     "t": 7200
+    },
+    {
+     "voter": 1,
+     "post": 1001,
+     "t": 10800
+    },
+    {
+     "voter": 1,
+     "post": 1002,
+     "t": 14400
+    },
+    {
+     "voter": 2,
+     "post": 1001,
+     "t": 18000
+    },
+    {
+     "voter": 5,
+     "post": 1001,
+     "t": 21600
+    },
+    {
+     "voter": 5,
+     "post": 1002,
+     "t": 25200
+    },
+    {
+     "voter": 3,
+     "post": 1003,
+     "t": 28800
+    },
+    {
+     "voter": 4,
+     "post": 1003,
+     "t": 32400
+    }
+   ],
+   "ballots": [],
+   "updates": [],
+   "follows": []
+  }
+ ],
+ "engine_divergent": "the Phase 0 engine has no beneficiaries, so it counts the beneficiaries' own likes",
+ "expected": [
+  {
+   "epoch": 0,
+   "pool_in": "1000000000000000000000",
+   "carry_out": "1",
+   "budget": {
+    "0": "1000000000000000000",
+    "1": "1000000000000000000",
+    "2": "1000000000000000000",
+    "3": "1000000000000000000",
+    "4": "1000000000000000000",
+    "5": "1000000000000000000",
+    "7": "1000000000000000000"
+   },
+   "author_weight": {
+    "4": "259058769987154103",
+    "7": "49616397313147174"
+   },
+   "payouts": {
+    "4": "839260158997899580038",
+    "7": "160739841002100419961"
+   },
+   "received": {
+    "4": "750038667443297796830",
+    "5": "121136722896894280849",
+    "6": "48454689158757712339",
+    "7": "80369920501050209981"
+   },
+   "rep": {},
+   "d": [
+    [
+     0,
+     4,
+     "79894181248958031"
+    ],
+    [
+     1,
+     4,
+     "79740500283346715"
+    ],
+    [
+     2,
+     4,
+     "49759902217217686"
+    ],
+    [
+     3,
+     7,
+     "49616397313147174"
+    ],
+    [
+     5,
+     4,
+     "49664186237631671"
+    ]
+   ],
+   "b": [],
+   "m_pair": [],
+   "m_cluster": [],
+   "flagged_core": [],
+   "flagged_full": [],
+   "flagged_mutual": [],
+   "confirmers": {}
+  }
+ ]
+}

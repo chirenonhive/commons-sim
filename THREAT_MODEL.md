@@ -99,12 +99,12 @@ Phase 0 closed with gate 2 accepted under named exceptions (Yan, after
 | Attack | 10,000 COM (v0.4) | 200,000 COM (v0.4) | Status |
 | --- | --- | --- | --- |
 | Like-buying from real humans | +124% to +292% | same | **Open, carried**: seller defection is tested in Phase 2 (TESTING_PLAN.md §1) |
-| Burst ring (every 5 / 8 / 12 weeks) | +10.8% / +8.6% / +7.6% | +16.3% / +12.8% / +11.0% | **Open, carried**: attack battery on every release, Phase 2 contest |
-| Camouflaged ring | +4.0% | +5.7% | **Open at 200k, carried** (5.2 COM a week for five accounts) |
-| Ballot ring (one-way tournament) | +3.7% | +6.5% | **Open at 200k, carried** (11.4 COM a week for nine accounts) |
+| Burst ring (every 5 / 8 / 12 weeks) | +10.8% / +8.7% / +7.6% | +16.4% / +12.8% / +11.0% | **Open, carried**: attack battery on every release, Phase 2 contest |
+| Camouflaged ring | +4.0% | +5.8% | **Open at 200k, carried** (5.2 COM a week for five accounts) |
+| Ballot ring (one-way tournament) | +3.7% | +6.6% | **Open at 200k, carried** (11.4 COM a week for nine accounts) |
 
 Gate 1 is measured over every author who received a vote, earning or not (SPEC §16.2); the
-pen-name split test on that population puts owners at 17.05% (+0.20 points), so the margin
+pen-name split test on that population puts owners at 17.03% (+0.19 points), so the margin
 under 17% is thin. The Tier 1 bar is carried into Phase 1 as 16% of the mean yearly pool per
 account (SPEC §16.3).
 
