@@ -35,10 +35,10 @@ def test_job_overrides_reach_v03_keys():
 def test_v04_is_the_measured_candidate_package_on_the_spec_partition():
     eng = load_config("configs/default.toml")["engine"]
     p4, cand = make_engine("v0.4", ACC1, eng).p, make_engine("v0.3-rt2", ACC1, eng).p
-    # red team 2 measured v0.4's rules as v0.3-rt2 on seeded igraph; v0.4 runs ring detection on the
-    # spec's deterministic Louvain (SPEC §5c), its only difference
-    assert p4 == dataclasses.replace(cand, ring_partition="louvain_det")
-    assert cand.ring_partition == "igraph"
+    # red team 2 measured v0.4's rules as v0.3-rt2 on seeded igraph without follows; v0.4 adds the spec's
+    # deterministic Louvain (SPEC §5c) and follow edges in the reputation graph (SPEC §16.8)
+    assert p4 == dataclasses.replace(cand, ring_partition="louvain_det", rep_follows=True)
+    assert cand.ring_partition == "igraph" and not cand.rep_follows
     assert p4.ring_mutual_pass and p4.person_single_budget and p4.ballot_envelope and p4.delta == 0.6
     assert make_engine("v0.4", ACC1, {**eng, "_ovr": {"delta": 0.5}}).p.delta == 0.5
     p3 = make_engine("v0.3", ACC1, eng).p  # v0.3 doesn't move

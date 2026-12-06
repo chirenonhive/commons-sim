@@ -28,6 +28,14 @@ wasn't possible it says "not verified". Rule under review: `v0.4` (measured as `
 > §14 (Tier 1 vouch limit and bond, follow edges in G, co-authored posts, tally circuit,
 > reputation vs ballot privacy) handled during Phase 1. The team and seed round are outside this
 > review.
+>
+> **Update 4: the three open design items are decided (SPEC §16.8–§16.10).** Follows count in the
+> reputation graph (rule v0.4 now includes them; re-measured: real-data top-1% 16.84%, pen-name
+> split 17.03%, attack gains within 1.3 points, H1 break-even 84.2 COM, gate 3 unchanged;
+> distant confirmations −58%). Co-authors are paid through post beneficiaries (SPEC_v0.4 §10,
+> 19 payout vectors). Reputation keeps counting confirmers from the ballots, with the small-author
+> leak accepted. The no-follows runs are kept as `v0.4_nofollows` and `v0.4_nofollows_pen_top1`.
+> Figures below this note are as of the review.
 
 - **Phase 0 is not done as written.** Of the five SPEC §14.1 gates, gate 1 passes per account by
   0.15 points (per person can't be measured), gate 3 passes on synthetic data (real data is a report

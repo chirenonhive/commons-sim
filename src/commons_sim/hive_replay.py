@@ -45,6 +45,18 @@ def _window():
     return pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC"), int(b0), int(b1)
 
 
+def load_follows(acc: pd.DataFrame, start=None) -> pd.DataFrame:
+    """Follow edges among the replay's accounts (data/raw/follows.parquet, `hive_fetch --follows`) as
+    engine follow intervals: t_on = creation day relative to the window start (negative = before it).
+    Hive only keeps current follows, so removed follows are missing (SPEC §16.8)."""
+    f = pd.read_parquet(RAW / "follows.parquet")
+    ids = dict(zip(acc.name, acc.id))
+    _, _, b0, _ = _window()
+    f = f[f.follower.isin(ids) & f.following.isin(ids)]
+    return pd.DataFrame({"follower": f.follower.map(ids).to_numpy(), "following": f.following.map(ids).to_numpy(),
+                         "t_on": (f.block.to_numpy(dtype=float) - b0) * BLOCK_SECONDS / 86400})
+
+
 def prepare() -> None:
     PREP.mkdir(parents=True, exist_ok=True)
     start, end, b0, b1 = _window()
@@ -284,6 +296,8 @@ def run(rule: str, personhood: str, overrides: dict, tag: str, epochs: int | Non
     paid = bool(split) and split.startswith("selfpaid")  # alts are separate, paid-for Tier 1 persons
     n_tot = n_acc + (2 if inject else 0) + n_extra
     engine = CommonsEngine(params, pd.DataFrame({"tier": np.full(n_tot, 2), "stake": np.zeros(n_tot)}))
+    if params.rep_follows:
+        engine.set_follows(load_follows(acc, start))
     if n_extra and not paid:  # pen-names / alts belong to their owner's person (used when person_keyed)
         engine.set_person(np.concatenate([np.arange(n_tot - n_extra), owner]).astype(np.int64))
     author_inc = np.zeros(n_tot)

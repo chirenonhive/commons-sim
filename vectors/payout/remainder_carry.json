@@ -100,7 +100,8 @@
     }
    ],
    "ballots": [],
-   "updates": []
+   "updates": [],
+   "follows": []
   },
   {
    "pool": "10",
@@ -139,7 +140,8 @@
     }
    ],
    "ballots": [],
-   "updates": []
+   "updates": [],
+   "follows": []
   }
  ],
  "engine_divergent": "the Phase 0 engine computes in floating point and does not carry the remainder",
@@ -160,6 +162,11 @@
     "3": "49951887941689169"
    },
    "payouts": {
+    "1": "3",
+    "2": "3",
+    "3": "3"
+   },
+   "received": {
     "1": "3",
     "2": "3",
     "3": "3"
@@ -206,6 +213,11 @@
     "3": "29971132765013501"
    },
    "payouts": {
+    "1": "3",
+    "2": "3",
+    "3": "3"
+   },
+   "received": {
     "1": "3",
     "2": "3",
     "3": "3"

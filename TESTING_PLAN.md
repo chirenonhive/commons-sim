@@ -122,7 +122,7 @@ flooding rings and camouflaged sybil farms fall 42–62% at δ = 0.7 against 51�
 
 ## 4. Ballot editing behavior
 
-**Question.** If nobody edits, real-data top-1% is 16.8% (v0.3; 16.85% under v0.4); if everyone
+**Question.** If nobody edits, real-data top-1% is 16.8% (v0.3; 16.84% under v0.4); if everyone
 edits like a fan, it is 20.5% (REDTEAM_1 H2). Where between those do real users land?
 
 **Protocol.** Instrument the Phase 2 client (aggregate only): share of voters who open the

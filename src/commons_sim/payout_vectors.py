@@ -41,14 +41,21 @@ class S:
         return ids
 
     def epoch(self, pool: int = 1000 * COM) -> dict:
-        ep = {"pool": pool, "posts": [], "likes": [], "ballots": [], "updates": []}
+        ep = {"pool": pool, "posts": [], "likes": [], "ballots": [], "updates": [], "follows": []}
         self.sc["epochs"].append(ep)
         return ep
 
-    def post(self, ep: dict, author: int, created: int) -> int:
+    def post(self, ep: dict, author: int, created: int, beneficiaries=None) -> int:
         self._post += 1
-        ep["posts"].append({"id": self._post, "author": author, "created": created})
+        q = {"id": self._post, "author": author, "created": created}
+        if beneficiaries:
+            q["beneficiaries"] = [{"account": a, "bps": bps} for a, bps in beneficiaries]
+        ep["posts"].append(q)
         return self._post
+
+    @staticmethod
+    def follow(ep: dict, follower: int, following: int, t: int, op: str = "follow") -> None:
+        ep["follows"].append({"follower": follower, "following": following, "t": t, "op": op})
 
     @staticmethod
     def like(ep: dict, voter: int, post: int, t: int) -> None:
@@ -59,6 +66,7 @@ class S:
     def done(self) -> dict:
         for ep in self.sc["epochs"]:
             ep["likes"].sort(key=lambda x: x["t"])  # chain order (stable for equal times)
+            ep["follows"].sort(key=lambda x: x["t"])
         return self.sc
 
 
@@ -374,6 +382,73 @@ def reputation():
     return s.done()
 
 
+def reputation_follows():
+    s = S("reputation_follows", "Like `reputation`, but follows join the graph G (SPEC_v0.4 §6.11): in epoch 2 voters "
+          "0-5 like the distant author 20. Voter 0 follows 20 (adjacent: not a confirmer); Tier 2 account 21 "
+          "follows voter 1 and author 20 (common neighbour: voter 1 is not a confirmer); Tier 0 account 22 "
+          "follows voter 2 and author 20 (ignored, Tier 0 follower); voter 3 followed 20 in epoch 0 and "
+          "unfollowed in epoch 1 (no edge); voter 4 follows 20 during epoch 2 (takes effect from epoch 3). "
+          "Confirmers of 20 in epoch 2: voters 2, 3, 4, 5.")
+    voters = s.acc(6)
+    group = s.acc(14)
+    far = s.acc(1)[0]
+    hub = s.acc(1)[0]
+    t0hub = s.acc(1, tier=0)[0]
+    for e in range(3):
+        ep = s.epoch()
+        t = _e0(e) + D
+        if e < 2:
+            gp = {g: s.post(ep, g, _e0(e)) for g in group}
+            for i, v in enumerate(voters):
+                for k in range(6):
+                    s.like(ep, v, gp[group[(i + k) % 14]], t)
+                    t += 1
+        if e == 0:
+            s.follow(ep, voters[0], far, _e0(e) + H)
+            s.follow(ep, hub, voters[1], _e0(e) + 2 * H)
+            s.follow(ep, hub, far, _e0(e) + 3 * H)
+            s.follow(ep, t0hub, voters[2], _e0(e) + 4 * H)
+            s.follow(ep, t0hub, far, _e0(e) + 5 * H)
+            s.follow(ep, voters[3], far, _e0(e) + 6 * H)
+        if e == 1:
+            s.follow(ep, voters[3], far, _e0(e) + H, op="unfollow")
+        if e == 2:
+            fp_ = s.post(ep, far, _e0(e))
+            for v in voters:
+                s.like(ep, v, fp_, t)
+                t += 1
+            s.follow(ep, voters[4], far, _e0(e) + 2 * D)
+    return s.done()
+
+
+def beneficiaries():
+    s = S("beneficiaries", "Author 4's post P1 lists beneficiaries 5 (25%) and 6 (10%, a Tier 0 account: it still "
+          "receives, beneficiaries are a transfer); P2 has none. Account 7's post P3 lists author 4 for 50%. "
+          "Beneficiary 5 likes P1 (invalid: a beneficiary can't like a post it is paid from) and P2 (valid); "
+          "4 likes P3 (invalid). `payouts` is each author's pool income; `received` is what every account "
+          "is credited after the splits.",
+          engine_divergent="the Phase 0 engine has no beneficiaries, so it counts the beneficiaries' own likes")
+    voters = s.acc(4)
+    a, b5 = s.acc(2)
+    b6 = s.acc(1, tier=0)[0]
+    a7 = s.acc(1)[0]
+    ep = s.epoch()
+    p1 = s.post(ep, a, 0, beneficiaries=[(b5, 2500), (b6, 1000)])
+    p2 = s.post(ep, a, 0)
+    p3 = s.post(ep, a7, 0, beneficiaries=[(a, 5000)])
+    t = H
+    for v in voters[:2]:
+        for q in (p1, p2):
+            s.like(ep, v, q, t)
+            t += H
+    s.like(ep, voters[2], p1, t)
+    s.like(ep, b5, p1, t + H)
+    s.like(ep, b5, p2, t + 2 * H)
+    s.like(ep, voters[3], p3, t + 3 * H)
+    s.like(ep, a, p3, t + 4 * H)
+    return s.done()
+
+
 def first_like_forever():
     s = S("first_like_forever", "Voter 0 likes post P in epoch 0 and again in epoch 6 (43 days later): only "
           "the first like by a voter on a post ever counts, so the re-like is ignored.",
@@ -470,7 +545,7 @@ def random_mixed(seed: int = 2026):
 
 SCENARIOS = [basic_budget, normalization, pair_decay, post_age, persons_and_pen_names, tier0_author_and_carry,
              ballots, k_cut, per_author_cap, reciprocity, ring_flagged, ring_split_membership, ring_hidden_mutual,
-             reputation, first_like_forever, remainder_carry, random_mixed]
+             reputation, reputation_follows, beneficiaries, first_like_forever, remainder_carry, random_mixed]
 
 
 def build_all() -> list[dict]:

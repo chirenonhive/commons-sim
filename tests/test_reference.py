@@ -68,6 +68,17 @@ def run_engine(sc):
                          "person": a["person"]} for a in sc["accounts"]])
     eng = make_engine("v0.4", acc, {**cfg, "_ovr": ovr})
     tier, stake = acc.tier.to_numpy().copy(), acc.stake.to_numpy().copy()
+    # follow events -> engine follow intervals [t_on, t_off)
+    open_, ivals = {}, []
+    for ep in sc["epochs"]:
+        for f in ep.get("follows", []):
+            k = (f["follower"], f["following"])
+            if f["op"] == "follow" and k not in open_:
+                open_[k] = f["t"] / DAY
+            elif f["op"] == "unfollow" and k in open_:
+                ivals.append((*k, open_.pop(k), f["t"] / DAY))
+    ivals += [(*k, t, np.inf) for k, t in open_.items()]
+    eng.set_follows(pd.DataFrame(ivals, columns=["follower", "following", "t_on", "t_off"]))
     all_posts = []
     out = []
     for ep, exp in zip(sc["epochs"], sc["expected"]):
@@ -123,5 +134,33 @@ def test_engine_divergent_vectors_do_diverge(path):
         for a, x in exp["payouts"].items():
             ref[int(a)] = int(x) / FP
         diff |= not np.allclose(res.author_income.to_numpy(), ref, rtol=1e-9, atol=0)
-        diff |= res.unallocated != 0 or int(exp["carry_out"]) != 0
     assert diff
+
+
+def test_received_conserves_payouts():
+    """Beneficiary splits only move an author's payout; nothing is created or lost (SPEC_v0.4 §10)."""
+    for path in VECTORS:
+        for e in load(path)["expected"]:
+            assert sum(int(x) for x in e["received"].values()) == sum(int(x) for x in e["payouts"].values())
+
+
+@pytest.mark.parametrize("ben", [
+    [{"account": 1, "bps": 6000}, {"account": 2, "bps": 5000}],  # over 100%
+    [{"account": 1, "bps": 100}, {"account": 1, "bps": 100}],  # duplicate
+    [{"account": 0, "bps": 100}],  # the author
+    [{"account": 1, "bps": 0}],  # zero share
+    [{"account": 9, "bps": 100}],  # unknown account
+    [{"account": 1, "bps": 1}] * 9,  # more than 8
+])
+def test_invalid_beneficiary_lists_are_rejected(ben):
+    from commons_sim.reference import Account
+    led = Ledger(RefParams(), {i: Account(i, 2, 0) for i in range(3)})
+    with pytest.raises(ValueError):
+        led.run_epoch(10, posts=[{"id": 1, "author": 0, "created": 0, "beneficiaries": ben}])
+
+
+def test_follow_events_must_be_inside_the_epoch():
+    from commons_sim.reference import Account
+    led = Ledger(RefParams(), {i: Account(i, 2, 0) for i in range(2)})
+    with pytest.raises(ValueError):
+        led.run_epoch(10, follows=[{"follower": 0, "following": 1, "t": 7 * DAY, "op": "follow"}])

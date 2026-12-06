@@ -199,8 +199,9 @@ treated as near everyone, whether it is the liker or the author. With that many 
 "unrelated" means nothing, and an already-popular author does not need discovering. (This
 also bounds the cost of the distance check at Hive scale.)
 
-(The production design also adds follow edges to G. The Hive replay uses like edges only,
-because downloading Hive's 100M-row follow table was out of scope for Phase 0.)
+(The production design also adds follow edges to G. Since §16.8 rule v0.4 does, in the synthetic
+engine and in the Hive replay, with follows from `hive_fetch --follows`; earlier rules use like
+edges only.)
 
 ## 7. Pool split and discovery rewards
 
@@ -497,9 +498,9 @@ bound). Where the simulator can check a rule, the check is named. Details and me
 Rule `v0.4` = v0.3 plus the decisions below (`configs/default.toml` `[engine] v04`; rule name
 `v0.4` in the synthetic engine, `make_engine`, and `--rule v0.4` in the replay; the synthetic
 stages have no `--rule` flag). Measurements: REDTEAM_2.md, where the package was measured as
-`v0.3-rt2` on seeded igraph; v0.4 adds only the deterministic partition of §5c (§16.6), which
-changes no synthetic result and moves 0.0014% of the real-data pool
-(`test_v04_is_the_measured_candidate_package_on_the_spec_partition`).
+`v0.3-rt2` on seeded igraph; v0.4 adds the deterministic partition of §5c (§16.6), which
+changes no synthetic result and moves 0.0014% of the real-data pool, and follow edges in the
+reputation graph (§16.8) (`test_v04_is_the_measured_candidate_package_on_the_spec_partition`).
 
 1. **Reciprocal ring pass** (`ring_mutual_pass`; REDTEAM_2 H2). After §5b, ring detection runs a
    second time on a graph built from *reciprocated* likes only: an edge {v, a} exists when v liked a
@@ -537,8 +538,10 @@ more gate 2 misses at 200,000 COM (camouflaged ring +5.7%, ballot ring +6.5%); �
 
 ## 16. Phase 0 close-out (decisions after the Phase 0 review)
 
-Decided by Yan, Dec 2026, from [PHASE0_REVIEW.md](PHASE0_REVIEW.md). No rule changes: v0.4 stays
-the rule. This section fixes how the gates are read and what carries into Phase 1.
+Decided by Yan, Dec 2026, from [PHASE0_REVIEW.md](PHASE0_REVIEW.md). Items 1–7 change no rule.
+Items 8 and 9 amend v0.4 before Phase 1 (follows in the reputation graph, beneficiaries), and
+item 10 keeps a measured rule. This section fixes how the gates are read and what carries into
+Phase 1.
 
 1. **Gate 2 is accepted with named exceptions.** Phase 0 closes with gate 2 (§14.1 item 2)
    failing for the attacks below. Each is carried as a known risk with the place where it is
@@ -547,26 +550,29 @@ the rule. This section fixes how the gates are read and what carries into Phase 
 
    | Attack (gain over the honest twin, synthetic, mean of 3 seeds) | 10,000 COM | 200,000 COM | Tested next |
    | --- | --- | --- | --- |
-   | Like-buying from real humans: click farm / community members / pool + warm-up | +291.5% / +159.3% / +123.9% | same | Seller defection, TESTING_PLAN.md §1 (Phase 2) |
-   | Burst ring, every 5 weeks | +10.8% | +16.3% | Attack battery on every release (§14.1 item 4); Phase 2 "farm us" contest |
-   | Burst ring, every 8 / 12 weeks | +8.6% / +7.6% | +12.8% / +11.0% | Same |
-   | Camouflaged ring | +4.0% (passes) | +5.7% | Same |
-   | Ballot ring (9 members, one-way tournament) | +3.7% (passes) | +6.5% | Same |
+   | Like-buying from real humans: click farm / community members / pool + warm-up | +291.2% / +159.2% / +123.9% | same | Seller defection, TESTING_PLAN.md §1 (Phase 2) |
+   | Burst ring, every 5 weeks | +10.8% | +16.4% | Attack battery on every release (§14.1 item 4); Phase 2 "farm us" contest |
+   | Burst ring, every 8 / 12 weeks | +8.7% / +7.6% | +12.8% / +11.0% | Same |
+   | Camouflaged ring | +4.0% (passes) | +5.8% | Same |
+   | Ballot ring (9 members, one-way tournament) | +3.7% (passes) | +6.6% | Same |
 
-   All figures are rule v0.4 on the deterministic partition, both capitals (`--stage v04`,
-   `attacks_v04.csv`, §16.6); they equal the v0.3 and v0.3-rt2 figures quoted before. The
-   content-free ring is just under the line at 200,000 (+4.96%). The priced half of the
-   gate holds by construction: the bar (item 3) is set by the worst priced attack (H1, 84.0 COM a
-   year), so it holds only if Phase 1 reaches that price.
+   All figures are rule v0.4 (deterministic partition, follows in G), both capitals (`--stage
+   v04`, `attacks_v04.csv`, §16.8). Without follows they were within 0.1 points of these and equal
+   to the v0.3 and v0.3-rt2 figures quoted before (§16.6). The content-free ring is just under the
+   line at 200,000 (+4.97%). The priced half of the gate holds by construction: the bar (item 3) is
+   set by the worst priced attack (H1, 84.2 COM a year), so it holds only if Phase 1 reaches that
+   price.
 2. **Gate 1 population.** "Top 1% of persons" is computed over every person (in the replay, every
    account) whose posts received at least one vote in the window, including those who earn nothing
    under the rule measured. This is the population of `hive_replay summary` (13,922 authors;
-   v0.4: 16.85%). `hive_replay splitsum` now also reports it (`*_voted` keys; its older keys count
-   earning accounts only, 15.94% for v0.3, and are kept so published figures reproduce). Pen-name
-   split test on this population (`rt_v03_pen_top1` under v0.3, `v0.4_pen_top1` under v0.4, same
-   result): the owners' per-person top-1% goes from 16.85% to 17.05% (+0.20 points, limit +1). The
-   split test passes, but under this attack the per-person figure is 0.05 points above 17%. The
-   margin is thin, and δ = 0.5 (16.26%, §15.4) stays the measured fallback.
+   v0.4: 16.84%, 16.85% before follows). `hive_replay splitsum` now also reports it (`*_voted`
+   keys; its older keys count earning accounts only, 15.94% for v0.3, and are kept so published
+   figures reproduce). Pen-name split test on this population (`rt_v03_pen_top1` under v0.3,
+   `v0.4_pen_top1` under v0.4; `splitsum --base` the matching unsplit run): the owners' per-person
+   top-1% goes from 16.84% to 17.03% under v0.4 (+0.19 points, limit +1; v0.3 and v0.4 without
+   follows: 16.85% to 17.05%). The split test passes, but under this attack the per-person figure
+   is 0.03 points above 17%. The margin is thin, and δ = 0.5 (16.26%, §15.4) stays the measured
+   fallback.
 3. **Tier 1 price bar in pool-relative units.** The ~84 COM bar (§15.3) is in the synthetic world's
    units, where the pool is 10 COM per account per week (521 COM per account per year). Attack
    income scales linearly with the pool, so Phase 1 carries the bar as: **one Tier 1 account must
@@ -592,12 +598,13 @@ the rule. This section fixes how the gates are read and what carries into Phase 
      on igraph): all 153 result rows identical in every column, flagged-cluster counts included;
      honest world identical, gate 3 unchanged (honest accounts lose 0.71% to ring rules, the
      niche 9.5%);
-   - real data (`v0.4_heuristic`): top-1% 16.85% (unchanged to four decimals); 2 of 13,922
+   - real data (`v0.4_nofollows`, the v0.4 replay before follows were added, §16.8): top-1%
+     16.85% (unchanged to four decimals); 2 of 13,922
      authors change by more than 1% (one gains 10.7%, the largest loss is 0.6%); 0.0014% of the
      pool moves; flagged clusters differ in 14 of 52 epochs: in 10 the largest flagged cluster
      differs by one member, in 4 a small cluster (4–8 members) is drawn differently. The 259-account
-     cluster of `flagged` still loses 51.4% (`flagged_impact_v04.json`);
-   - pen-name split under v0.4 (`v0.4_pen_top1`): owners 17.05% (item 2).
+     cluster of `flagged` still loses 51.4%;
+   - pen-name split (`v0.4_nofollows_pen_top1`): owners 17.05% (item 2).
 7. **Consolidated spec: done.** [SPEC_v0.4.md](SPEC_v0.4.md) states rule v0.4 completely, in
    exact integer fixed point (truncating division, post age floored to whole hours with a published
    table, δⁿ by repeated truncating multiplication, a published `rep_drift` constant, remainder
@@ -606,4 +613,44 @@ the rule. This section fixes how the gates are read and what carries into Phase 
    on the 15 vectors it can run; the other 2 cover its known differences (first like forgotten
    after ~37 days, no remainder carry). Writing it out exposed two interface points recorded in
    SPEC_v0.4 §8 and §14: the ring multipliers are per (voter, author) pair, so the tally circuit
-   applies them; and the reputation rule's confirmer count depends on private ballots.
+   applies them; and the reputation rule's confirmer count depends on private ballots. (Since
+   extended to 19 vectors, item 9.)
+8. **Follows count for reputation** (Yan). The reputation graph G (§6; SPEC_v0.4 §6.11) also
+   has an edge for every follow in effect at the epoch's start whose follower is Tier ≥ 1
+   (`rep_follows = true` in `[engine] v04`). Follows only make accounts "nearer", so they can only
+   remove distant confirmers: a follower is never a distant confirmer of the account it follows,
+   and accounts that share a follow neighbour don't confirm each other. Data: `hive_fetch
+   --follows` takes 1,701,871 follow edges among the replay's 26,833 accounts from HafSQL, each
+   from the block it was made (90% before the window). Hive keeps only current follows, so every
+   follow the replay uses existed at the time, but follows made and later undone are missing.
+   Re-measured:
+   - real data (`v0.4_heuristic`, against `v0.4_nofollows`): top-1% 16.84% (16.85% without);
+     distant confirmations over the year fall from 332,142 to 139,008 (−58%); accounts with
+     reputation above 1.0 at the end fall from 10,341 to 7,151, mean R from 1.0099 to 1.0034.
+     Payouts move little: 0.065% of the pool changes hands, 598 of 12,931 earning authors change
+     by more than 1% and 99 by more than 5% (largest gain +14.7%, largest loss −30.5%). Flagged
+     clusters are identical in all 52 epochs; the 259-account cluster of `flagged` loses 51.5%
+     (`flagged_impact_v04.json`);
+   - pen-name split (`v0.4_pen_top1`): owners 17.03% (item 2);
+   - synthetic (`--stage v04`; the synthetic follow graph is fixed at world creation): attack
+     gains move by at most 1.3 points, the gate 2 exceptions by at most 0.1 (item 1). The H1
+     break-even goes from 84.0 to 84.2 COM a year (16.2% of the yearly pool per account, so the
+     16% bar of item 3 stands); the content-free ring at 200,000 is +4.97%. Gate 3: honest
+     accounts lose 0.71% to ring rules, the niche 9.5% (unchanged to two digits).
+
+   Follows are free, so a Tier 1 account can follow two accounts to stop one confirming the other.
+   That was already possible with likes, which are also free; it only lowers reputation gain,
+   never a payout directly.
+9. **Co-authors are paid through beneficiaries** (Yan). A post may list up to 8 beneficiaries
+   with basis-point shares, fixed at creation; they receive that share of what the post earns,
+   and their own likes on it don't count (SPEC_v0.4 §6.1, §6.10, §10). The author still bears the
+   post's pair decay, cap, ring tests and reputation, so a split can't be used to escape them, and
+   it can't create weight: it only divides the author's payout. The tally adds W_p for posts with
+   beneficiaries to its outputs (SPEC_v0.4 §8). Not measured on Hive data: the replay pays each
+   post's whole payout to its author, as Phase 0 always did. Two vectors (`reputation_follows`,
+   `beneficiaries`) cover items 8 and 9; the float engine matches the reference on 16 of 19.
+10. **Reputation keeps reading the ballots** (Yan). A voter confirms an author only if their final
+   weight W(v, a) > 0, which depends on the private ballot, rather than on the public default
+   weight. The tally publishes per-author confirmer counts; for an author with very few likers the
+   count can reveal whether one voter kept them in their ballot. That leak is accepted and
+   documented (SPEC_v0.4 §8, §14).

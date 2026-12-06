@@ -85,6 +85,9 @@ class Params:
     # Partition algorithm for ring detection: "igraph" (seeded igraph multilevel, every result up to
     # red team 2) or "louvain_det" (SPEC §5c deterministic Louvain, rule v0.4 and the chain)
     ring_partition: str = "igraph"
+    # Reputation graph G (SPEC_v0.4 §6.11): also connect follower and followed account (Yan, after the
+    # Phase 0 review); follows come from set_follows()
+    rep_follows: bool = False
     seed: int = 0
 
     @property
@@ -145,6 +148,8 @@ class CommonsEngine:
              "created": pd.Series(dtype="float64")}
         )
         self._tmult = np.asarray(self.p.tier_mult, dtype=float)
+        self.follows = pd.DataFrame({"follower": pd.Series(dtype="int64"), "following": pd.Series(dtype="int64"),
+                                     "t_on": pd.Series(dtype="float64"), "t_off": pd.Series(dtype="float64")})
 
     # -- helpers -----------------------------------------------------------
     def budget(self) -> np.ndarray:
@@ -158,6 +163,24 @@ class CommonsEngine:
 
     def set_person(self, person: np.ndarray) -> None:
         self.person = np.asarray(person, dtype=np.int64).copy()
+
+    def set_follows(self, follows: pd.DataFrame) -> None:
+        """Follow intervals: columns follower, following, t_on (day the follow was made) and optionally
+        t_off (day it was removed; missing = never). Used for G when `rep_follows`."""
+        f = follows.copy()
+        if "t_off" not in f:
+            f["t_off"] = np.inf
+        self.follows = f[["follower", "following", "t_on", "t_off"]].astype(
+            {"follower": "int64", "following": "int64", "t_on": "float64", "t_off": "float64"})
+
+    def _follow_edges(self, e0: float) -> pd.DataFrame:
+        """Follows in effect at e0 whose follower has tier >= 1 this epoch, as voter/author pairs."""
+        f = self.follows
+        if f.empty:
+            return pd.DataFrame({"voter": pd.Series(dtype="int64"), "author": pd.Series(dtype="int64")})
+        f = f[(f.t_on < e0) & (f.t_off >= e0) & (f.follower != f.following)]
+        f = f[self._tmult[self.tier[f.follower.to_numpy()]] > 0]
+        return pd.DataFrame({"voter": f.follower.to_numpy(), "author": f.following.to_numpy()})
 
     def _adjacency(self, df: pd.DataFrame) -> sp.csr_matrix:
         if df.empty:
@@ -312,6 +335,8 @@ class CommonsEngine:
         paid = 0.0
         if len(L):
             G = H[H.valid & (H.t >= e0 - p.ring_window_days) & (H.t < e0)]
+            if p.rep_follows:
+                G = pd.concat([G[["voter", "author"]], self._follow_edges(e0)], ignore_index=True)
             A = self._adjacency(G)
             deg = np.asarray(A.sum(axis=1)).ravel()
             cand = L.valid.to_numpy() & (w > 0)

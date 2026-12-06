@@ -20,6 +20,8 @@ from commons_sim.clustering import louvain_det
 FP = 10**18
 DAY = 86_400
 HOUR = 3_600
+BPS = 10_000  # beneficiary shares are in basis points (§10)
+MAX_BENEFICIARIES = 8
 
 
 def _age_table() -> list[int]:
@@ -109,6 +111,8 @@ class Ledger:
     p: RefParams
     accounts: dict[int, Account]
     posts: dict[int, tuple[int, int]] = field(default_factory=dict)  # post -> (author, created)
+    beneficiaries: dict = field(default_factory=dict)  # post -> [(account, bps)], set at creation (§10)
+    follows: set = field(default_factory=set)  # (follower, following) in effect now (§6.11)
     seen: set = field(default_factory=set)  # every (voter, post) ever liked: first like only, forever
     likes: list = field(default_factory=list)  # valid and invalid likes, kept for the windows
     epoch: int = 0
@@ -118,8 +122,21 @@ class Ledger:
         person = self.accounts[acc].person
         return min(a for a, x in self.accounts.items() if x.person == person)
 
+    def _add_post(self, q: dict, e1: int) -> None:
+        if q["id"] in self.posts or not (q["created"] < e1):
+            raise ValueError(f"bad post {q}")
+        ben = [(int(b["account"]), int(b["bps"])) for b in q.get("beneficiaries", [])]
+        accs = [x for x, _ in ben]
+        if (len(ben) > MAX_BENEFICIARIES or len(set(accs)) != len(accs) or q["author"] in accs
+                or any(bps <= 0 for _, bps in ben) or sum(bps for _, bps in ben) > BPS
+                or any(x not in self.accounts for x in accs)):
+            raise ValueError(f"bad beneficiaries {q}")
+        self.posts[q["id"]] = (q["author"], q["created"])
+        if ben:
+            self.beneficiaries[q["id"]] = ben
+
     # ------------------------------------------------------------------------------------------
-    def run_epoch(self, pool: int, posts=(), likes=(), ballots=(), updates=()) -> dict:
+    def run_epoch(self, pool: int, posts=(), likes=(), ballots=(), updates=(), follows=()) -> dict:
         p = self.p
         e0 = self.epoch * p.epoch_s
         e1 = e0 + p.epoch_s
@@ -128,9 +145,7 @@ class Ledger:
             a.tier = u.get("tier", a.tier)
             a.stake = u.get("stake", a.stake)
         for q in posts:
-            if q["id"] in self.posts or not (q["created"] < e1):
-                raise ValueError(f"bad post {q}")
-            self.posts[q["id"]] = (q["author"], q["created"])
+            self._add_post(q, e1)
         acc = self.accounts
         person = {i: a.person for i, a in acc.items()}
 
@@ -146,7 +161,9 @@ class Ledger:
                 continue
             self.seen.add((v, post))
             a = self.posts[post][0]
-            valid = (p.tier_mult[acc[v].tier] > 0 and person[v] != person[a] and self.primary(v) == v)
+            ben_persons = {person[x] for x, _ in self.beneficiaries.get(post, ())}
+            valid = (p.tier_mult[acc[v].tier] > 0 and person[v] != person[a] and person[v] not in ben_persons
+                     and self.primary(v) == v)
             cur.append(_Like(v, post, a, t, valid))
         valid_cur = [x for x in cur if x.valid]
 
@@ -262,12 +279,33 @@ class Ledger:
         payouts = {a: pool_in * x // total for a, x in Wa.items() if x > 0} if total > 0 else {}
         self.carry = pool_in - sum(payouts.values())
 
-        # 8. reputation: distant confirmers over G (window before this epoch), then drift and gain
+        # 7b. beneficiaries (§10): each pair's weight is spread over the voter's likes on the author's
+        # posts in proportion to their default weights; a post's share of its author's payout goes to its
+        # beneficiaries by basis points; every remainder stays with the author
+        Wp: dict = {}
+        for x, wx in zip(valid_cur, w):
+            if x.post in self.beneficiaries and W.get((x.voter, x.author), 0) > 0:
+                Wp[x.post] = Wp.get(x.post, 0) + W[(x.voter, x.author)] * wx // d[(x.voter, x.author)]
+        received = dict(payouts)
+        for post in sorted(Wp):
+            a = self.posts[post][0]
+            pay_p = payouts.get(a, 0) * Wp[post] // Wa[a]
+            for ben, bps in self.beneficiaries[post]:
+                amt = pay_p * bps // BPS
+                received[ben] = received.get(ben, 0) + amt
+                received[a] -= amt
+
+        # 8. reputation: distant confirmers over G (likes in the window before this epoch, and follows
+        # in effect at e0 whose follower is Tier >= 1 this epoch), then drift and gain
         nbr: dict = {}
         for x in self.likes:
             if x.valid and e0 - p.ring_window_s <= x.t < e0:
                 nbr.setdefault(x.voter, set()).add(x.author)
                 nbr.setdefault(x.author, set()).add(x.voter)
+        for f, g in self.follows:
+            if p.tier_mult[acc[f].tier] > 0:
+                nbr.setdefault(f, set()).add(g)
+                nbr.setdefault(g, set()).add(f)
         conf: dict = {}
         for (v, a), x in W.items():
             if x <= 0:
@@ -284,6 +322,18 @@ class Ledger:
             x.rep = min(p.rep_max, max(p.rep_min, r))
 
         self.likes = [x for x in self.likes + cur if x.t >= e1 - max(p.decay_window_s, p.ring_window_s)]
+        last_t = e0
+        for ev in follows:  # follow state changes take effect from the next epoch's G (§6.11)
+            f, g, t = ev["follower"], ev["following"], ev["t"]
+            if not (e0 <= t < e1) or t < last_t or f == g or f not in acc or g not in acc:
+                raise ValueError(f"bad follow {ev}")
+            last_t = t
+            if ev["op"] == "follow":
+                self.follows.add((f, g))
+            elif ev["op"] == "unfollow":
+                self.follows.discard((f, g))
+            else:
+                raise ValueError(f"bad follow {ev}")
         self.epoch += 1
         return {
             "epoch": self.epoch - 1, "pool_in": pool_in, "carry_out": self.carry,
@@ -297,6 +347,7 @@ class Ledger:
             "flagged_mutual": flag_mut["flagged"],
             "author_weight": {a: x for a, x in sorted(Wa.items()) if x},
             "payouts": dict(sorted(payouts.items())),
+            "received": {i: x for i, x in sorted(received.items()) if x},
             "confirmers": {a: len(s) for a, s in sorted(conf.items())},
             "rep": {i: acc[i].rep for i in sorted(acc) if acc[i].rep != FP or rep_before[i] != FP},
         }
@@ -364,13 +415,17 @@ def run_scenario(sc: dict) -> list[dict]:
                      for a in sc["accounts"]})
     out = []
     for ep in sc["epochs"]:
-        posts = [{k: int(v) for k, v in q.items()} for q in ep.get("posts", [])]
+        posts = [{"id": int(q["id"]), "author": int(q["author"]), "created": int(q["created"]),
+                  "beneficiaries": [{"account": int(b["account"]), "bps": int(b["bps"])}
+                                    for b in q.get("beneficiaries", [])]} for q in ep.get("posts", [])]
         likes = [{k: int(v) for k, v in lk.items()} for lk in ep.get("likes", [])]
         ballots = [{"voter": int(bl["voter"]), "keep_rest": bool(bl.get("keep_rest", False)),
                     "entries": [{"author": int(e["author"]), "q": int(e["q"])} for e in bl["entries"]]}
                    for bl in ep.get("ballots", [])]
         updates = [{k: int(v) for k, v in u.items()} for u in ep.get("updates", [])]
-        out.append(led.run_epoch(int(ep["pool"]), posts, likes, ballots, updates))
+        follows = [{"follower": int(f["follower"]), "following": int(f["following"]), "t": int(f["t"]),
+                    "op": f["op"]} for f in ep.get("follows", [])]
+        out.append(led.run_epoch(int(ep["pool"]), posts, likes, ballots, updates, follows))
     return out
 
 
@@ -400,7 +455,7 @@ def expected_json(out: list[dict]) -> list[dict]:
     res = []
     for o in out:
         r = {"epoch": o["epoch"], "pool_in": amt(o["pool_in"]), "carry_out": amt(o["carry_out"])}
-        for k in ("budget", "author_weight", "payouts", "rep"):
+        for k in ("budget", "author_weight", "payouts", "received", "rep"):
             r[k] = {str(a): amt(x) for a, x in o[k].items()}
         for k in ("d", "b", "m_pair", "m_cluster"):
             r[k] = [[v, a, amt(x)] for v, a, x in o[k]]

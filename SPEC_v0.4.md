@@ -80,8 +80,9 @@ The rule reads and writes this state between epochs:
   staking produce the effective values.
 - **Persons.** Binding an account to a person is permanent. A person's **primary account** is the
   lowest account id bound to it. An account not bound to anyone is its own person.
-- **Posts**: id, author account, creation time `created`. A post's author and `created` never
-  change (§10).
+- **Posts**: id, author account, creation time `created`, and a beneficiary list (§10). None of
+  them ever changes.
+- **Follows**: the set of (follower, followed) account pairs in effect (§6.11).
 - **Likes**: every like ever made, as (voter account, post, block time), in chain order. The rule
   needs all (voter, post) pairs ever seen (§6.1) and, for the windows, the valid likes of the last
   30 days with their validity at the time.
@@ -91,8 +92,10 @@ The rule reads and writes this state between epochs:
 
 - `P_e`, the epoch's Creator Pool, in base units.
 - The effective tier and stake of every account for the epoch (§9).
-- New posts, and the likes made in the epoch, in **chain order** (block height, then transaction
-  order inside the block). Every like refers to an existing post with `created ≤ t`.
+- New posts (with their beneficiary lists, §10), and the likes made in the epoch, in **chain
+  order** (block height, then transaction order inside the block). Every like refers to an
+  existing post with `created ≤ t`.
+- The follow and unfollow operations made in the epoch, in chain order (§6.11).
 - The decrypted ballots (§8): for each voter who sent a valid ballot message this epoch, its last
   valid ballot.
 
@@ -108,7 +111,9 @@ epoch, valid or not); otherwise it's recorded as seen and is **valid** if all ho
 1. v's effective tier is at least 1 (`tier_mult` > 0);
 2. person(v) ≠ person(author(p)) (no self-likes, including on one's own pen-names);
 3. v is the primary account of its person (one voting budget per person; pen-names can like, but
-   their likes weigh nothing).
+   their likes weigh nothing);
+4. person(v) is not the person of any beneficiary of p (§10): nobody likes a post they are paid
+   from.
 
 Invalid likes are kept as seen (so a re-like never counts), but carry no weight and don't count in
 any window below.
@@ -239,11 +244,32 @@ carry' = P_in − Σ_a pay_a                       (all of P_in if T = 0)
 
 carry' is added to the next epoch's pool.
 
+**Beneficiaries.** pay_a is author a's payout; the split below only moves it between accounts.
+Each pair's final weight is spread over v's valid likes on a's posts this epoch in proportion to
+their default weights (§6.4), and each post with beneficiaries gets its share:
+
+```
+W_p    = Σ over valid likes (v, p) with W(v, a) > 0 of  W(v, a) · w div d(v, a)
+pay_p  = pay_a · W_p div W_a
+to beneficiary x of p:  pay_p · bps_x div 10,000
+```
+
+Posts are processed in ascending id. The author receives pay_a minus everything paid to its
+beneficiaries; every rounding remainder stays with the author. A beneficiary is paid whatever its
+tier, because the split is a transfer of the author's earned payout, not new weight.
+
 ### 6.11 Reputation
 
-After the split. **G** is the undirected graph with an edge {x, y} for every valid like between x
-and y (either direction) with time in [e0 − 30 days, e0): the previous 30 days, not this epoch.
-N(x) is x's set of neighbours in G.
+After the split. **G** is the undirected graph with an edge {x, y} for
+
+- every valid like between x and y (either direction) with time in [e0 − 30 days, e0): the
+  previous 30 days, not this epoch; and
+- every follow (x, y) in effect at e0 whose follower x has effective tier ≥ 1 this epoch.
+  Follow and unfollow operations of epoch e take effect at the end of epoch e, so G for epoch e
+  holds the follows in effect at its start. A follow from a Tier 0 account adds no edge.
+
+N(x) is x's set of neighbours in G. A follow can only add an edge: it makes its two accounts
+"near" each other, so they don't confirm each other, and it counts toward both degrees.
 
 v is a **distant confirmer** of a if W(v, a) > 0, `min_degree ≤ |N(v)| ≤ hub_degree`,
 `|N(a)| ≤ hub_degree`, a ∉ N(v), and N(v) ∩ N(a) = ∅. For every account:
@@ -257,8 +283,9 @@ between epochs (not part of this rule).
 
 ### 6.12 State kept
 
-All (voter, post) pairs ever liked (§6.1), and the valid likes of the last 30 days (§6.2, §6.7,
-§6.11). Nothing else carries over except R and the carry.
+All (voter, post) pairs ever liked (§6.1), the valid likes of the last 30 days (§6.2, §6.7,
+§6.11), the posts' beneficiary lists (§10) and the follows in effect (§6.11). Nothing else carries
+over except R and the carry.
 
 ## 7. Partition algorithm (deterministic Louvain)
 
@@ -305,8 +332,9 @@ The full design is [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md). What x/reward
   and committed with the defaults. They apply per (voter, author) pair, so the circuit applies
   them: the 6-of-9 committee publishes, per author, W_a (§6.9) and the number of distant
   confirmers (§6.11, whose condition W(v, a) > 0 depends on the ballot; the distance part is
-  public and an input), with a zero-knowledge proof that every b(v, a) satisfies §6.5 and §6.6 and
-  that the outputs follow. x/rewards checks the proof and runs §6.10 and the rest of §6.11.
+  public and an input), and W_p for every post with beneficiaries (§6.10), with a zero-knowledge
+  proof that every b(v, a) satisfies §6.5 and §6.6 and that the outputs follow. x/rewards checks
+  the proof and runs §6.10 and the rest of §6.11.
 - **Stall.** If epoch E has no valid proof: hold E's pool and retry at E+1; at E+2 rotate the
   committee (both chambers) and re-cast E privately with the same defaults; at E+4 spread E's pool
   evenly over the next 4 epochs. Never fall back to public ballots.
@@ -334,8 +362,15 @@ tally proves against.
 
 A post's identity is its on-chain id; its author and `created` never change, and an edit keeps
 both. A repost is a new post with a new id and the current time; pair decay is per person, so
-reposting doesn't escape it. "First like only" is per post id, forever. Every post has one author
-account; co-authored posts are not defined in v0.4 (§14).
+reposting doesn't escape it. "First like only" is per post id, forever.
+
+**Co-authors and revenue splits: beneficiaries.** Every post has one author account, which bears
+the post's pair decay, per-author cap, ring tests and reputation. A post may list up to 8
+**beneficiaries**, set when the post is created and never changed: distinct existing accounts
+other than the author, each with a share in basis points (1–10,000), shares summing to at most
+10,000. A post with an invalid list is rejected. Beneficiaries receive their share of the post's
+part of the author's payout (§6.10) and cannot validly like the post (§6.1). A co-authored post is
+a post whose co-authors are beneficiaries; nothing else about it is special.
 
 ## 11. Test vectors
 
@@ -345,15 +380,16 @@ account; co-authored posts are not defined in v0.4 (§14).
 | --- | --- |
 | `params` | All parameters of §3 as integers (fixed point as above; windows and epoch in seconds, `age_half_life_h` in hours) |
 | `accounts` | `id`, `person`, `tier`, `stake` (string), `rep` (string) at the start |
-| `epochs[]` | `pool` (string), `updates` (effective tier or stake changes from this epoch on), `posts` (`id`, `author`, `created`), `likes` (`voter`, `post`, `t`, in chain order), `ballots` (`voter`, `keep_rest`, `entries` of `author`, `q` (string)) |
-| `expected[]` | Per epoch: `pool_in`, `carry_out`, `budget` (B_v ≠ 0), `d`, `b` (only where b ≠ d), `m_pair` and `m_cluster` (only where ≠ FP), `flagged_core` / `flagged_full` / `flagged_mutual` ([smallest member, size, I, multiplier]), `author_weight` (W_a), `payouts`, `confirmers`, `rep` (accounts whose R isn't 1.0 before or after the update; value after) |
+| `epochs[]` | `pool` (string), `updates` (effective tier or stake changes from this epoch on), `posts` (`id`, `author`, `created`, optional `beneficiaries` of `account`, `bps`), `likes` (`voter`, `post`, `t`, in chain order), `ballots` (`voter`, `keep_rest`, `entries` of `author`, `q` (string)), `follows` (`follower`, `following`, `t`, `op` = `follow` or `unfollow`, in chain order) |
+| `expected[]` | Per epoch: `pool_in`, `carry_out`, `budget` (B_v ≠ 0), `d`, `b` (only where b ≠ d), `m_pair` and `m_cluster` (only where ≠ FP), `flagged_core` / `flagged_full` / `flagged_mutual` ([smallest member, size, I, multiplier]), `author_weight` (W_a), `payouts` (pay_a), `received` (what each account is credited after beneficiary splits), `confirmers`, `rep` (accounts whose R isn't 1.0 before or after the update; value after) |
 
 Amounts, weights and multipliers are decimal strings, because JSON numbers lose precision above
-2⁵³. `payouts`, `carry_out` and `rep` are the conformance outputs; the rest are intermediate values
-for debugging. The scenarios each isolate one rule (budgets, normalization, pair decay, post age,
-persons and pen-names, Tier 0 and carry, ballots, the K cut, the per-author cap with δ = 0.9,
-reciprocity, a flagged ring, split membership, a ring hidden from the main pass, reputation, the
-permanent first-like rule, remainder carry), and one six-epoch scenario mixes them.
+2⁵³. `received`, `carry_out` and `rep` are the conformance outputs; the rest are intermediate
+values for debugging. The scenarios each isolate one rule (budgets, normalization, pair decay,
+post age, persons and pen-names, Tier 0 and carry, ballots, the K cut, the per-author cap with
+δ = 0.9, reciprocity, a flagged ring, split membership, a ring hidden from the main pass,
+reputation, follows in G, beneficiaries, the permanent first-like rule, remainder carry), and one
+six-epoch scenario mixes them.
 
 ```bash
 uv run python -m commons_sim.payout_vectors      # rewrite vectors/payout/ from the reference
@@ -366,7 +402,7 @@ uv run pytest -q tests/test_reference.py tests/test_clustering.py
 The published Phase 0 results come from `engine.py`, which computes the same rule in floating
 point. `tests/test_reference.py` runs the engine (rule v0.4) through every payout vector it can
 run and requires every payout to match the reference within a relative 10⁻⁹, every final R within
-10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 15 of 17 vectors. Differences:
+10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 16 of 19 vectors. Differences:
 
 | Engine (Phase 0 results) | This spec | Effect |
 | --- | --- | --- |
@@ -375,6 +411,8 @@ run and requires every payout to match the reference within a relative 10⁻⁹,
 | Forgets (voter, post) pairs after ~37 days, so a later re-like counts (REDTEAM_1 L2) | First like only, forever | `first_like_forever` vector; the engine diverges, as expected |
 | Unpaid pool (rounding, or no eligible weight) is dropped | Carried to the next epoch | `remainder_carry` vector; the engine diverges, as expected |
 | Ballots and multipliers applied per like, then summed | Applied per (voter, author) pair | Rounding only |
+| No beneficiaries: a beneficiary's like on the post counts, and payouts aren't split | §6.1 item 4, §6.10 | `beneficiaries` vector; the engine diverges, as expected. Hive data has beneficiaries, but the replay credits the author with the whole payout |
+| Follows as intervals [made, removed) per day | Follow state at each epoch start | Same G; the replay only knows follows still in place (§16.8) |
 
 ## 13. Rules considered and not in v0.4 (informative)
 
@@ -387,20 +425,13 @@ income (ruled out); exemptions for declared curation trails (ruled out).
 ## 14. Open items for Phase 1 (not rule changes)
 
 - **Tier 1 vouch limit and bond** values (§9).
-- **Follow edges in G.** SPEC.md §6 anticipated adding follow edges to the reputation graph G; the
-  Phase 0 measurements used like edges only, so v0.4 defines G from likes only (§6.11). Adding
-  follows is a rule change that needs re-measuring.
-- **Co-authored posts.** The whitepaper allows revenue splits between co-authors set at publish
-  time; v0.4 has single-author posts only. How a co-authored post's weight is split, and whether a
-  like by any co-author counts, has to be specified before x/social supports co-authors.
 - **Tally circuit and collaborative proving** (TESTING_PLAN.md §7): whether §8 runs as specified at
   ~220,000 ballot entries a week.
-- **Reputation and ballot privacy.** §6.11 counts v as a confirmer only if W(v, a) > 0, which
-  depends on v's private ballot, so the per-author confirmer count is a tally output (§8). For an
-  author with very few likers the count can reveal whether one voter kept them. Basing the
-  condition on the public default weight (d(v, a) · m_pair · m_cluster > 0) instead would remove
-  that, at the cost of letting a voter who dropped an author still raise their reputation. This
-  was not measured; v0.4 keeps the rule as measured.
+
+Decided (SPEC.md §16.8–§16.10): follows are part of G (§6.11); co-authors are paid through
+beneficiaries (§10); reputation keeps counting confirmers from the ballots, W(v, a) > 0, so the
+per-author confirmer count remains a tally output and, for an author with very few likers, can
+reveal whether one voter kept them (an accepted, documented leak).
 
 ## 15. Where each rule comes from (informative)
 
@@ -417,6 +448,8 @@ income (ruled out); exemptions for declared curation trails (ruled out).
 | Reciprocal ring pass | §6.8 | SPEC.md §15.1 |
 | Deterministic Louvain | §7 | SPEC.md §5c, §16.6 |
 | Reputation | §6.11 | SPEC.md §6, §8 |
+| Follows in G | §6.11 | SPEC.md §6, §16.8 |
+| Beneficiaries (co-author splits) | §6.1, §6.10, §10 | Whitepaper (revenue splits), SPEC.md §16.9 |
 | Effective tier and stake, binding, merging | §9 | SPEC.md §14.2, §14.3 |
 | Fixed point, remainder carry, time | §2, §6.10 | SPEC.md §14.7 |
 | First like forever | §6.1 | SPEC.md §13.5 |
