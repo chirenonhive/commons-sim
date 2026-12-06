@@ -29,16 +29,16 @@ fractions, full modularity recomputed for every candidate move) against every ve
 
 ## `payout/` — the whole epoch rule ([SPEC_v0.4.md](../SPEC_v0.4.md))
 
-23 scenarios, one per file: accounts, then epochs of posts (with beneficiaries), likes (chain
+24 scenarios, one per file: accounts, then epochs of posts (with beneficiaries), likes (chain
 order), follows and decrypted ballots in; per-epoch payouts, amounts received after beneficiary
 splits, carry, reputation and intermediate values (budgets, d, b, ring multipliers, flagged
 clusters) out. The format is in SPEC_v0.4 §11. Amounts are decimal strings (18-decimal base
-units); ids, tiers and times (seconds) are numbers. `engine_divergent` marks the four scenarios
+units); ids, tiers and times (seconds) are numbers. `engine_divergent` marks the five scenarios
 where the Phase 0 simulator knowingly differs from the spec (SPEC_v0.4 §12).
 
 `age_table.json` holds the 720 post-age constants of SPEC_v0.4 §6.2.
 
 ```bash
 uv run python -m commons_sim.payout_vectors           # rewrite payout/ and age_table.json from reference.py
-uv run pytest -q tests/test_reference.py              # reference reproduces them; the float engine agrees on 19 of 23
+uv run pytest -q tests/test_reference.py              # reference reproduces them; the float engine agrees on 19 of 24
 ```

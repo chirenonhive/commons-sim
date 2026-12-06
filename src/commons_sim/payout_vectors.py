@@ -644,10 +644,59 @@ def reputation_cap():
     return s.done()
 
 
+def person_merge():
+    s = S("person_merge", "A merge or binding hands the demoted primary's history to its person's new primary "
+          "(SPEC_v0.4 §9, Phase 1 decision G12). Epoch 0: account 1 (its own person) likes author 3 three times "
+          "and post X of author 4; account 5 likes author 3 twice; account 6 likes author 4 twice; account 2 "
+          "likes X. Epoch 1: account 1 joins person 0, so the fresh lower account 0 becomes the primary, and "
+          "account 6 joins person 5 (5 stays primary). Account 0's likes on author 3 decay from n = 3, its like "
+          "on X is not a first like, account 1's likes now weigh nothing, and account 5's likes on author 4 "
+          "decay from n = 2.",
+          engine_divergent="the Phase 0 engine has no person changes")
+    v1, v2, r3, a4, a5, v6, v7 = s.acc(7)
+    ep = s.epoch()
+    p4 = [s.post(ep, a4, k * H) for k in range(6)]
+    x = s.post(ep, a5, 0)
+    p5 = [s.post(ep, a5, k * H) for k in range(2)]
+    t = D
+    for q in p4[:3]:
+        s.like(ep, v2, q, t)
+        t += H
+    s.like(ep, v2, x, t)
+    t += H
+    for q in p4[3:5]:
+        s.like(ep, v6, q, t)
+        t += H
+    for q in p5:
+        s.like(ep, v7, q, t)
+        t += H
+    s.like(ep, r3, x, t)
+    ep = s.epoch()
+    ep["updates"] = [{"id": v2, "person": v1}, {"id": v7, "person": v6}]
+    e0 = _e0(1)
+    q4 = [s.post(ep, a4, e0 + k * H) for k in range(3)]
+    q5 = [s.post(ep, a5, e0 + k * H) for k in range(3)]
+    t = e0 + D
+    for q in q4[:2]:
+        s.like(ep, v1, q, t)
+        t += H
+    s.like(ep, v1, x, t)  # liked by account 1 in epoch 0: not a first like for person 0's new primary
+    t += H
+    s.like(ep, v2, q4[2], t)  # account 1 is no longer a primary: no weight
+    t += H
+    for q in q5[:2]:
+        s.like(ep, v6, q, t)  # decays from n = 2 (account 6's likes)
+        t += H
+    s.like(ep, v6, q4[2], t)  # account 5's own history on author 3: n = 2
+    t += H
+    s.like(ep, r3, q5[2], t)
+    return s.done()
+
+
 SCENARIOS = [basic_budget, normalization, pair_decay, post_age, persons_and_pen_names, tier0_author_and_carry,
              ballots, k_cut, per_author_cap, reciprocity, ring_flagged, ring_split_membership, ring_hidden_mutual,
              reputation, reputation_follows, beneficiaries, first_like_forever, remainder_carry, random_mixed,
-             post_age_seconds, ring_mutual_liked, reputation_hub_degree, reputation_cap]
+             post_age_seconds, ring_mutual_liked, reputation_hub_degree, reputation_cap, person_merge]
 
 
 def build_all() -> list[dict]:

@@ -122,6 +122,13 @@ class Ledger:
         person = self.accounts[acc].person
         return min(a for a, x in self.accounts.items() if x.person == person)
 
+    def _primaries(self) -> dict[int, int]:
+        """person -> its primary account (the lowest account id bound to it, §4)."""
+        out: dict[int, int] = {}
+        for a in sorted(self.accounts):
+            out.setdefault(self.accounts[a].person, a)
+        return out
+
     def _add_post(self, q: dict, e1: int) -> None:
         if q["id"] in self.posts or not (q["created"] < e1):
             raise ValueError(f"bad post {q}")
@@ -140,10 +147,20 @@ class Ledger:
         p = self.p
         e0 = self.epoch * p.epoch_s
         e1 = e0 + p.epoch_s
-        for u in updates:  # effective tier / stake for this epoch (SPEC_v0.4 §3)
+        before = self._primaries()
+        for u in updates:  # effective tier / stake / person for this epoch (SPEC_v0.4 §5, §9)
             a = self.accounts[u["id"]]
             a.tier = u.get("tier", a.tier)
             a.stake = u.get("stake", a.stake)
+            a.person = u.get("person", a.person)
+        # §9: a merge or binding that demotes a primary hands its likes to the person's new primary:
+        # posts it liked count as seen by the new primary (and its window likes count in the new
+        # primary's pair decay, which is keyed by person, §6.2)
+        after = self._primaries()
+        for o in sorted(before.values()):
+            new = after[self.accounts[o].person]
+            if new != o:
+                self.seen |= {(new, post) for (v, post) in self.seen if v == o}
         for q in posts:
             self._add_post(q, e1)
         acc = self.accounts
@@ -167,16 +184,16 @@ class Ledger:
             cur.append(_Like(v, post, a, t, valid))
         valid_cur = [x for x in cur if x.valid]
 
-        # 2. raw weight: pair decay per (voter, author person) and post age
+        # 2. raw weight: pair decay per (voter person, author person) and post age
         n_prev: dict = {}
         for x in self.likes:
             if x.valid and e0 - p.decay_window_s <= x.t < e0:
-                k = (x.voter, person[x.author])
+                k = (person[x.voter], person[x.author])
                 n_prev[k] = n_prev.get(k, 0) + 1
         n_seen: dict = {}
         raw = []
         for x in valid_cur:
-            k = (x.voter, person[x.author])
+            k = (person[x.voter], person[x.author])
             n = n_prev.get(k, 0) + n_seen.get(k, 0)
             n_seen[k] = n_seen.get(k, 0) + 1
             h = (x.t - self.posts[x.post][1]) // HOUR

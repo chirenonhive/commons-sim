@@ -1,0 +1,397 @@
+{
+ "name": "person_merge",
+ "description": "A merge or binding hands the demoted primary's history to its person's new primary (SPEC_v0.4 \u00a79, Phase 1 decision G12). Epoch 0: account 1 (its own person) likes author 3 three times and post X of author 4; account 5 likes author 3 twice; account 6 likes author 4 twice; account 2 likes X. Epoch 1: account 1 joins person 0, so the fresh lower account 0 becomes the primary, and account 6 joins person 5 (5 stays primary). Account 0's likes on author 3 decay from n = 3, its like on X is not a first like, account 1's likes now weigh nothing, and account 5's likes on author 4 decay from n = 2.",
+ "params": {
+  "epoch_s": "604800",
+  "tier_mult": [
+   "0",
+   "500000000000000000",
+   "1000000000000000000",
+   "1000000000000000000"
+  ],
+  "stake_unit": "1000000000000000000000",
+  "stake_cap": "4000000000000000000",
+  "delta": "600000000000000000",
+  "decay_window_s": "2592000",
+  "age_half_life_h": "720",
+  "full_likes": "20",
+  "per_author_cap": "250000000000000000",
+  "pair_discount": "500000000000000000",
+  "ring_window_s": "2592000",
+  "ring_min_edge_likes": "2",
+  "ring_min_size": "3",
+  "ring_insularity": "700000000000000000",
+  "ring_coverage": "500000000000000000",
+  "ring_floor": "200000000000000000",
+  "ballot_max_authors": "50",
+  "author_min_tier": "1",
+  "min_degree": "5",
+  "hub_degree": "1000",
+  "rep_gain": "2000000000000000",
+  "rep_min": "500000000000000000",
+  "rep_max": "1500000000000000000",
+  "rep_drift": "975715607956791434"
+ },
+ "accounts": [
+  {
+   "id": 0,
+   "person": 0,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 1,
+   "person": 1,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 2,
+   "person": 2,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 3,
+   "person": 3,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 4,
+   "person": 4,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 5,
+   "person": 5,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 6,
+   "person": 6,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  }
+ ],
+ "epochs": [
+  {
+   "pool": "1000000000000000000000",
+   "posts": [
+    {
+     "id": 1001,
+     "author": 3,
+     "created": 0
+    },
+    {
+     "id": 1002,
+     "author": 3,
+     "created": 3600
+    },
+    {
+     "id": 1003,
+     "author": 3,
+     "created": 7200
+    },
+    {
+     "id": 1004,
+     "author": 3,
+     "created": 10800
+    },
+    {
+     "id": 1005,
+     "author": 3,
+     "created": 14400
+    },
+    {
+     "id": 1006,
+     "author": 3,
+     "created": 18000
+    },
+    {
+     "id": 1007,
+     "author": 4,
+     "created": 0
+    },
+    {
+     "id": 1008,
+     "author": 4,
+     "created": 0
+    },
+    {
+     "id": 1009,
+     "author": 4,
+     "created": 3600
+    }
+   ],
+   "likes": [
+    {
+     "voter": 1,
+     "post": 1001,
+     "t": 86400
+    },
+    {
+     "voter": 1,
+     "post": 1002,
+     "t": 90000
+    },
+    {
+     "voter": 1,
+     "post": 1003,
+     "t": 93600
+    },
+    {
+     "voter": 1,
+     "post": 1007,
+     "t": 97200
+    },
+    {
+     "voter": 5,
+     "post": 1004,
+     "t": 100800
+    },
+    {
+     "voter": 5,
+     "post": 1005,
+     "t": 104400
+    },
+    {
+     "voter": 6,
+     "post": 1008,
+     "t": 108000
+    },
+    {
+     "voter": 6,
+     "post": 1009,
+     "t": 111600
+    },
+    {
+     "voter": 2,
+     "post": 1007,
+     "t": 115200
+    }
+   ],
+   "ballots": [],
+   "updates": [],
+   "follows": []
+  },
+  {
+   "pool": "1000000000000000000000",
+   "posts": [
+    {
+     "id": 1010,
+     "author": 3,
+     "created": 604800
+    },
+    {
+     "id": 1011,
+     "author": 3,
+     "created": 608400
+    },
+    {
+     "id": 1012,
+     "author": 3,
+     "created": 612000
+    },
+    {
+     "id": 1013,
+     "author": 4,
+     "created": 604800
+    },
+    {
+     "id": 1014,
+     "author": 4,
+     "created": 608400
+    },
+    {
+     "id": 1015,
+     "author": 4,
+     "created": 612000
+    }
+   ],
+   "likes": [
+    {
+     "voter": 0,
+     "post": 1010,
+     "t": 691200
+    },
+    {
+     "voter": 0,
+     "post": 1011,
+     "t": 694800
+    },
+    {
+     "voter": 0,
+     "post": 1007,
+     "t": 698400
+    },
+    {
+     "voter": 1,
+     "post": 1012,
+     "t": 702000
+    },
+    {
+     "voter": 5,
+     "post": 1013,
+     "t": 705600
+    },
+    {
+     "voter": 5,
+     "post": 1014,
+     "t": 709200
+    },
+    {
+     "voter": 5,
+     "post": 1012,
+     "t": 712800
+    },
+    {
+     "voter": 2,
+     "post": 1015,
+     "t": 716400
+    }
+   ],
+   "ballots": [],
+   "updates": [
+    {
+     "id": 1,
+     "person": 0
+    },
+    {
+     "id": 6,
+     "person": 5
+    }
+   ],
+   "follows": []
+  }
+ ],
+ "engine_divergent": "the Phase 0 engine has no person changes",
+ "expected": [
+  {
+   "epoch": 0,
+   "pool_in": "1000000000000000000000",
+   "carry_out": "1",
+   "budget": {
+    "0": "1000000000000000000",
+    "1": "1000000000000000000",
+    "2": "1000000000000000000",
+    "3": "1000000000000000000",
+    "4": "1000000000000000000",
+    "5": "1000000000000000000",
+    "6": "1000000000000000000"
+   },
+   "author_weight": {
+    "3": "173859253297487268",
+    "4": "174922807084709721"
+   },
+   "payouts": {
+    "3": "498475331864751005457",
+    "4": "501524668135248994542"
+   },
+   "received": {
+    "3": "498475331864751005457",
+    "4": "501524668135248994542"
+   },
+   "rep": {},
+   "d": [
+    [
+     1,
+     3,
+     "95761676906556102"
+    ],
+    [
+     1,
+     4,
+     "48717094560085354"
+    ],
+    [
+     2,
+     4,
+     "48483157232335898"
+    ],
+    [
+     5,
+     3,
+     "78097576390931166"
+    ],
+    [
+     6,
+     4,
+     "77722555292288469"
+    ]
+   ],
+   "b": [],
+   "m_pair": [],
+   "m_cluster": [],
+   "flagged_core": [],
+   "flagged_full": [],
+   "flagged_mutual": [],
+   "confirmers": {}
+  },
+  {
+   "epoch": 1,
+   "pool_in": "1000000000000000000001",
+   "carry_out": "1",
+   "budget": {
+    "0": "1000000000000000000",
+    "1": "1000000000000000000",
+    "2": "1000000000000000000",
+    "3": "1000000000000000000",
+    "4": "1000000000000000000",
+    "5": "1000000000000000000",
+    "6": "1000000000000000000"
+   },
+   "author_weight": {
+    "3": "34406602362376191",
+    "4": "57208075660452434"
+   },
+   "payouts": {
+    "3": "375557750187177691714",
+    "4": "624442249812822308286"
+   },
+   "received": {
+    "3": "375557750187177691714",
+    "4": "624442249812822308286"
+   },
+   "rep": {},
+   "d": [
+    [
+     0,
+     3,
+     "16885324254543769"
+    ],
+    [
+     2,
+     4,
+     "29174030687920559"
+    ],
+    [
+     5,
+     3,
+     "17521278107832422"
+    ],
+    [
+     5,
+     4,
+     "28034044972531875"
+    ]
+   ],
+   "b": [],
+   "m_pair": [],
+   "m_cluster": [],
+   "flagged_core": [],
+   "flagged_full": [],
+   "flagged_mutual": [],
+   "confirmers": {}
+  }
+ ]
+}

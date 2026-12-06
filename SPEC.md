@@ -675,3 +675,10 @@ was found.
    reputation graph's window is `ring_window`; "Tier ≥ 1" in §6.1 and §6.11 is stated as
    `tier_mult` above 0, which is what the reference tests; m_pair and m_cluster are defined for
    every pair with a valid like.
+5. **Person merges carry history** (G12; rule change, merges and primary changes only). When a
+   merge or binding demotes a primary, the person's new primary inherits the posts the old one
+   liked (a re-like is not a first like), and pair decay counts every member's window likes (n is
+   keyed by voter person, which equals the old per-account key whenever persons don't change).
+   Person changes are a new rule input (updates). New vector `person_merge`; the 23 earlier
+   vectors are byte-identical. Reputation, ring windows and G stay per account. Text: SPEC_v0.4
+   §4, §5, §6.1, §6.2, §9.

@@ -5,7 +5,7 @@ rule. [SPEC.md](SPEC.md) stays as the design record: why each rule exists, what 
 rejected, and the measurements (§15 lists where each rule comes from).
 
 **Conformance.** An implementation conforms if it reproduces every test vector exactly:
-`vectors/payout/` (23 scenarios: likes in, payouts out), `vectors/clustering/` (10 graphs: graph
+`vectors/payout/` (24 scenarios: likes in, payouts out), `vectors/clustering/` (10 graphs: graph
 in, partition out) and `vectors/age_table.json` (720 constants). The reference implementation is
 `src/commons_sim/reference.py`, written from this text in integer arithmetic. Where the text and
 the reference disagree, that's a bug in one of them; report it rather than pick one.
@@ -79,7 +79,8 @@ The rule reads and writes this state between epochs:
   stake** and its reputation **R** (FP; 1.0 for a new account). §9 defines how x/personhood and
   staking produce the effective values.
 - **Persons.** Binding an account to a person is permanent. A person's **primary account** is the
-  lowest account id bound to it. An account not bound to anyone is its own person.
+  lowest account id bound to it. An account not bound to anyone is its own person. An account's
+  person changes only through a binding or a merge (§9), given to the rule as an update.
 - **Posts**: id, author account, creation time `created`, and a beneficiary list (§10). None of
   them ever changes.
 - **Follows**: the set of (follower, followed) account pairs in effect (§6.11).
@@ -91,7 +92,8 @@ The rule reads and writes this state between epochs:
 ## 5. Inputs for epoch e
 
 - `P_e`, the epoch's Creator Pool, in base units.
-- The effective tier and stake of every account for the epoch (§9).
+- The effective tier and stake of every account for the epoch, and the person of any account
+  whose person changed (a binding or a merge, §9), as updates applied before anything else.
 - New posts (with their beneficiary lists, §10), and the likes made in the epoch, in **chain
   order** (block height, then transaction order inside the block). Every like refers to an
   existing post with `created ≤ t`.
@@ -116,14 +118,17 @@ epoch, valid or not); otherwise it's recorded as seen and is **valid** if all ho
    from.
 
 Invalid likes are kept as seen (so a re-like never counts), but carry no weight and don't count in
-any window below.
+any window below. When an epoch's updates make an account stop being its person's primary (§9),
+every post it ever liked counts as liked by the person's new primary from then on.
 
 ### 6.2 Raw weight
 
 For each valid like (v, p, t) on author a, in chain order:
 
-- **Pair decay count** n = the number of valid likes by v on posts of any account of person A with
-  time in [e0 − 30 days, e0), plus the number of v's earlier valid likes on person A in this epoch.
+- **Pair decay count** n = the number of valid likes by any account of person(v) on posts of any
+  account of person A with time in [e0 − 30 days, e0), plus the number of v's earlier valid likes
+  on person A in this epoch. Persons are this epoch's, after its updates: a merge or binding
+  carries a demoted primary's window likes over to its person (§9).
 - **Decay factor** `δⁿ`: start from FP and apply `mul(·, δ)` n times (stop early at 0).
 - **Age factor**: h = ⌊(t − created) / 3,600⌋, the post's age in whole hours.
   `age = AGE_TABLE[h mod 720] >> (h div 720)` (a right shift by h div 720 bits, i.e. a division
@@ -365,8 +370,12 @@ tally proves against.
 - **Effective stake**: the minimum bonded stake the account held at any block of the epoch.
   Unbonding stake counts as zero. Only the account's own stake counts; delegated stake carries no
   like weight.
-- **Merging.** If two persons are found to be one, they're merged; the primary account becomes the
-  lowest id among them, and pair-decay counts (which are keyed by person) merge from then on.
+- **Merging and binding.** If two persons are found to be one, they're merged; binding an account
+  to a person joins a one-account person to it. Either way the primary account becomes the lowest
+  id among the members, and the change reaches the rule as person updates at the start of an
+  epoch. The person's history carries over (Phase 1 decision, SPEC.md §17.5): a primary demoted by
+  the change hands its seen posts (§6.1) to the new primary, and pair decay counts every member's
+  window likes (§6.2). Reputation R, the ring windows and the reputation graph stay per account.
 - **Tier 1 price (Phase 1 requirement).** Tier 1 vouching needs a per-voucher limit and a bond per
   vouch, slashed on a proven sybil, such that one Tier 1 account costs an attacker at least 16% of
   the mean yearly Creator Pool per active account (SPEC.md §16.3). The limit and the bond are
@@ -395,7 +404,7 @@ a post whose co-authors are beneficiaries; nothing else about it is special.
 | --- | --- |
 | `params` | All parameters of §3 as integers (fixed point as above; windows and epoch in seconds, `age_half_life_h` in hours) |
 | `accounts` | `id`, `person`, `tier`, `stake` (string), `rep` (string) at the start |
-| `epochs[]` | `pool` (string), `updates` (effective tier or stake changes from this epoch on), `posts` (`id`, `author`, `created`, optional `beneficiaries` of `account`, `bps`), `likes` (`voter`, `post`, `t`, in chain order), `ballots` (`voter`, `keep_rest`, `entries` of `author`, `q` (string)), `follows` (`follower`, `following`, `t`, `op` = `follow` or `unfollow`, in chain order) |
+| `epochs[]` | `pool` (string), `updates` (effective tier, stake or person changes from this epoch on), `posts` (`id`, `author`, `created`, optional `beneficiaries` of `account`, `bps`), `likes` (`voter`, `post`, `t`, in chain order), `ballots` (`voter`, `keep_rest`, `entries` of `author`, `q` (string)), `follows` (`follower`, `following`, `t`, `op` = `follow` or `unfollow`, in chain order) |
 | `expected[]` | Per epoch: `pool_in`, `carry_out`, `budget` (B_v ≠ 0), `d`, `b` (only where b ≠ d), `m_pair` and `m_cluster` (only where ≠ FP), `flagged_core` / `flagged_full` / `flagged_mutual` ([smallest member, size, I, multiplier]), `author_weight` (W_a), `payouts` (pay_a), `received` (what each account is credited after beneficiary splits), `confirmers`, `rep` (accounts whose R isn't 1.0 before or after the update; value after) |
 
 Amounts, weights and multipliers are decimal strings, because JSON numbers lose precision above
@@ -405,9 +414,10 @@ post age, post age at times that aren't whole hours, persons and pen-names, Tier
 ballots, the K cut, the per-author cap with δ = 0.9, reciprocity, a flagged ring, split membership,
 a ring hidden from the main pass, the reciprocal pass's coverage over liked posts, reputation,
 follows in G, the hub-degree limit, the reputation cap, beneficiaries, the permanent first-like
-rule, remainder carry), and one six-epoch scenario mixes them. The last four rules in that list
-got their vectors in Phase 1, after a mutation probe of the Go implementation showed no earlier
-vector constrained them.
+rule, remainder carry, person merges), and one six-epoch scenario mixes them. Post age at times
+that aren't whole hours, the reciprocal pass's coverage, the hub-degree limit and the reputation
+cap got their vectors in Phase 1, after a mutation probe of the Go implementation showed no
+earlier vector constrained them; `person_merge` came with the Phase 1 merge decision.
 
 ```bash
 uv run python -m commons_sim.payout_vectors      # rewrite vectors/payout/ from the reference
@@ -420,7 +430,7 @@ uv run pytest -q tests/test_reference.py tests/test_clustering.py
 The published Phase 0 results come from `engine.py`, which computes the same rule in floating
 point. `tests/test_reference.py` runs the engine (rule v0.4) through every payout vector it can
 run and requires every payout to match the reference within a relative 10⁻⁹, every final R within
-10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 19 of 23 vectors. Differences:
+10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 19 of 24 vectors. Differences:
 
 | Engine (Phase 0 results) | This spec | Effect |
 | --- | --- | --- |
@@ -428,6 +438,7 @@ run and requires every payout to match the reference within a relative 10⁻⁹,
 | Post age in exact days | Age floored to whole hours (§6.2) | A like's weight changes by less than 0.1%; `post_age_seconds` vector; the engine diverges, as expected |
 | Forgets (voter, post) pairs after ~37 days, so a later re-like counts (REDTEAM_1 L2) | First like only, forever | `first_like_forever` vector; the engine diverges, as expected |
 | Unpaid pool (rounding, or no eligible weight) is dropped | Carried to the next epoch | `remainder_carry` vector; the engine diverges, as expected |
+| Persons never change | Merges and bindings carry history over (§9) | `person_merge` vector; the engine diverges, as expected |
 | Ballots and multipliers applied per like, then summed | Applied per (voter, author) pair | Rounding only |
 | No beneficiaries: a beneficiary's like on the post counts, and payouts aren't split | §6.1 item 4, §6.10 | `beneficiaries` vector; the engine diverges, as expected. Hive data has beneficiaries, but the replay credits the author with the whole payout |
 | Follows as intervals [made, removed) per day | Follow state at each epoch start | Same G; the replay only knows follows still in place (§16.8) |
