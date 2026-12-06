@@ -353,7 +353,7 @@ class Ledger:
         }
 
     def _delta_pow(self, n: int) -> int:
-        """delta^n by repeated multiplication, each step rounded toward zero (§5.2): fits 256-bit
+        """delta^n by repeated multiplication, each step rounded toward zero (SPEC_v0.4 §6.2): fits 256-bit
         arithmetic, unlike an exact power."""
         x = FP
         for _ in range(n):

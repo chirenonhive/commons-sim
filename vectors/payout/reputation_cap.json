@@ -1,0 +1,986 @@
+{
+ "name": "reputation_cap",
+ "description": "rep_max = 1.5 binds (SPEC_v0.4 \u00a76.11). Authors 0 and 1 start at R = 1.5 and drift in epoch 0. Voters 2-15 follow the same 5 accounts in epoch 0 (degree 5, nowhere near the authors). In epoch 1 all 14 like author 0 and 11 of them like author 1: author 0's R would exceed 1.5 and is capped, author 1's stays just below it.",
+ "params": {
+  "epoch_s": "604800",
+  "tier_mult": [
+   "0",
+   "500000000000000000",
+   "1000000000000000000",
+   "1000000000000000000"
+  ],
+  "stake_unit": "1000000000000000000000",
+  "stake_cap": "4000000000000000000",
+  "delta": "600000000000000000",
+  "decay_window_s": "2592000",
+  "age_half_life_h": "720",
+  "full_likes": "20",
+  "per_author_cap": "250000000000000000",
+  "pair_discount": "500000000000000000",
+  "ring_window_s": "2592000",
+  "ring_min_edge_likes": "2",
+  "ring_min_size": "3",
+  "ring_insularity": "700000000000000000",
+  "ring_coverage": "500000000000000000",
+  "ring_floor": "200000000000000000",
+  "ballot_max_authors": "50",
+  "author_min_tier": "1",
+  "min_degree": "5",
+  "hub_degree": "1000",
+  "rep_gain": "2000000000000000",
+  "rep_min": "500000000000000000",
+  "rep_max": "1500000000000000000",
+  "rep_drift": "975715607956791434"
+ },
+ "accounts": [
+  {
+   "id": 0,
+   "person": 0,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1500000000000000000"
+  },
+  {
+   "id": 1,
+   "person": 1,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1500000000000000000"
+  },
+  {
+   "id": 2,
+   "person": 2,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 3,
+   "person": 3,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 4,
+   "person": 4,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 5,
+   "person": 5,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 6,
+   "person": 6,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 7,
+   "person": 7,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 8,
+   "person": 8,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 9,
+   "person": 9,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 10,
+   "person": 10,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 11,
+   "person": 11,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 12,
+   "person": 12,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 13,
+   "person": 13,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 14,
+   "person": 14,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 15,
+   "person": 15,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 16,
+   "person": 16,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 17,
+   "person": 17,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 18,
+   "person": 18,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 19,
+   "person": 19,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  },
+  {
+   "id": 20,
+   "person": 20,
+   "tier": 2,
+   "stake": "0",
+   "rep": "1000000000000000000"
+  }
+ ],
+ "epochs": [
+  {
+   "pool": "1000000000000000000000",
+   "posts": [],
+   "likes": [],
+   "ballots": [],
+   "updates": [],
+   "follows": [
+    {
+     "follower": 2,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 2,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 2,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 2,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 2,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 3,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 3,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 3,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 3,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 3,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 4,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 4,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 4,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 4,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 4,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 5,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 5,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 5,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 5,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 5,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 6,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 6,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 6,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 6,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 6,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 7,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 7,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 7,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 7,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 7,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 8,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 8,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 8,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 8,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 8,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 9,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 9,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 9,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 9,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 9,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 10,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 10,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 10,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 10,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 10,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 11,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 11,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 11,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 11,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 11,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 12,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 12,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 12,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 12,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 12,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 13,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 13,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 13,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 13,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 13,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 14,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 14,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 14,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 14,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 14,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 15,
+     "following": 16,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 15,
+     "following": 17,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 15,
+     "following": 18,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 15,
+     "following": 19,
+     "t": 3600,
+     "op": "follow"
+    },
+    {
+     "follower": 15,
+     "following": 20,
+     "t": 3600,
+     "op": "follow"
+    }
+   ]
+  },
+  {
+   "pool": "1000000000000000000000",
+   "posts": [
+    {
+     "id": 1001,
+     "author": 0,
+     "created": 604800
+    },
+    {
+     "id": 1002,
+     "author": 1,
+     "created": 604800
+    }
+   ],
+   "likes": [
+    {
+     "voter": 2,
+     "post": 1001,
+     "t": 691200
+    },
+    {
+     "voter": 2,
+     "post": 1002,
+     "t": 691200
+    },
+    {
+     "voter": 3,
+     "post": 1001,
+     "t": 694800
+    },
+    {
+     "voter": 3,
+     "post": 1002,
+     "t": 694800
+    },
+    {
+     "voter": 4,
+     "post": 1001,
+     "t": 698400
+    },
+    {
+     "voter": 4,
+     "post": 1002,
+     "t": 698400
+    },
+    {
+     "voter": 5,
+     "post": 1001,
+     "t": 702000
+    },
+    {
+     "voter": 5,
+     "post": 1002,
+     "t": 702000
+    },
+    {
+     "voter": 6,
+     "post": 1001,
+     "t": 705600
+    },
+    {
+     "voter": 6,
+     "post": 1002,
+     "t": 705600
+    },
+    {
+     "voter": 7,
+     "post": 1001,
+     "t": 709200
+    },
+    {
+     "voter": 7,
+     "post": 1002,
+     "t": 709200
+    },
+    {
+     "voter": 8,
+     "post": 1001,
+     "t": 712800
+    },
+    {
+     "voter": 8,
+     "post": 1002,
+     "t": 712800
+    },
+    {
+     "voter": 9,
+     "post": 1001,
+     "t": 716400
+    },
+    {
+     "voter": 9,
+     "post": 1002,
+     "t": 716400
+    },
+    {
+     "voter": 10,
+     "post": 1001,
+     "t": 720000
+    },
+    {
+     "voter": 10,
+     "post": 1002,
+     "t": 720000
+    },
+    {
+     "voter": 11,
+     "post": 1001,
+     "t": 723600
+    },
+    {
+     "voter": 11,
+     "post": 1002,
+     "t": 723600
+    },
+    {
+     "voter": 12,
+     "post": 1001,
+     "t": 727200
+    },
+    {
+     "voter": 12,
+     "post": 1002,
+     "t": 727200
+    },
+    {
+     "voter": 13,
+     "post": 1001,
+     "t": 730800
+    },
+    {
+     "voter": 14,
+     "post": 1001,
+     "t": 734400
+    },
+    {
+     "voter": 15,
+     "post": 1001,
+     "t": 738000
+    }
+   ],
+   "ballots": [],
+   "updates": [],
+   "follows": []
+  }
+ ],
+ "expected": [
+  {
+   "epoch": 0,
+   "pool_in": "1000000000000000000000",
+   "carry_out": "1000000000000000000000",
+   "budget": {
+    "0": "1500000000000000000",
+    "1": "1500000000000000000",
+    "2": "1000000000000000000",
+    "3": "1000000000000000000",
+    "4": "1000000000000000000",
+    "5": "1000000000000000000",
+    "6": "1000000000000000000",
+    "7": "1000000000000000000",
+    "8": "1000000000000000000",
+    "9": "1000000000000000000",
+    "10": "1000000000000000000",
+    "11": "1000000000000000000",
+    "12": "1000000000000000000",
+    "13": "1000000000000000000",
+    "14": "1000000000000000000",
+    "15": "1000000000000000000",
+    "16": "1000000000000000000",
+    "17": "1000000000000000000",
+    "18": "1000000000000000000",
+    "19": "1000000000000000000",
+    "20": "1000000000000000000"
+   },
+   "author_weight": {},
+   "payouts": {},
+   "received": {},
+   "rep": {
+    "0": "1487857803978395717",
+    "1": "1487857803978395717"
+   },
+   "d": [],
+   "b": [],
+   "m_pair": [],
+   "m_cluster": [],
+   "flagged_core": [],
+   "flagged_full": [],
+   "flagged_mutual": [],
+   "confirmers": {}
+  },
+  {
+   "epoch": 1,
+   "pool_in": "2000000000000000000000",
+   "carry_out": "1",
+   "budget": {
+    "0": "1487857803978395717",
+    "1": "1487857803978395717",
+    "2": "1000000000000000000",
+    "3": "1000000000000000000",
+    "4": "1000000000000000000",
+    "5": "1000000000000000000",
+    "6": "1000000000000000000",
+    "7": "1000000000000000000",
+    "8": "1000000000000000000",
+    "9": "1000000000000000000",
+    "10": "1000000000000000000",
+    "11": "1000000000000000000",
+    "12": "1000000000000000000",
+    "13": "1000000000000000000",
+    "14": "1000000000000000000",
+    "15": "1000000000000000000",
+    "16": "1000000000000000000",
+    "17": "1000000000000000000",
+    "18": "1000000000000000000",
+    "19": "1000000000000000000",
+    "20": "1000000000000000000"
+   },
+   "author_weight": {
+    "0": "679750201910014075",
+    "1": "534859707809804188"
+   },
+   "payouts": {
+    "0": "1119289734869389211653",
+    "1": "880710265130610788346"
+   },
+   "received": {
+    "0": "1119289734869389211653",
+    "1": "880710265130610788346"
+   },
+   "rep": {
+    "0": "1500000000000000000",
+    "1": "1498010473805245559"
+   },
+   "d": [
+    [
+     2,
+     0,
+     "48857998421712297"
+    ],
+    [
+     2,
+     1,
+     "48857998421712297"
+    ],
+    [
+     3,
+     0,
+     "48810985244331979"
+    ],
+    [
+     3,
+     1,
+     "48810985244331979"
+    ],
+    [
+     4,
+     0,
+     "48764017304966292"
+    ],
+    [
+     4,
+     1,
+     "48764017304966292"
+    ],
+    [
+     5,
+     0,
+     "48717094560085354"
+    ],
+    [
+     5,
+     1,
+     "48717094560085354"
+    ],
+    [
+     6,
+     0,
+     "48670216966201172"
+    ],
+    [
+     6,
+     1,
+     "48670216966201172"
+    ],
+    [
+     7,
+     0,
+     "48623384479867599"
+    ],
+    [
+     7,
+     1,
+     "48623384479867599"
+    ],
+    [
+     8,
+     0,
+     "48576597057680293"
+    ],
+    [
+     8,
+     1,
+     "48576597057680293"
+    ],
+    [
+     9,
+     0,
+     "48529854656276676"
+    ],
+    [
+     9,
+     1,
+     "48529854656276676"
+    ],
+    [
+     10,
+     0,
+     "48483157232335898"
+    ],
+    [
+     10,
+     1,
+     "48483157232335898"
+    ],
+    [
+     11,
+     0,
+     "48436504742578792"
+    ],
+    [
+     11,
+     1,
+     "48436504742578792"
+    ],
+    [
+     12,
+     0,
+     "48389897143767836"
+    ],
+    [
+     12,
+     1,
+     "48389897143767836"
+    ],
+    [
+     13,
+     0,
+     "48343334392707115"
+    ],
+    [
+     14,
+     0,
+     "48296816446242277"
+    ],
+    [
+     15,
+     0,
+     "48250343261260495"
+    ]
+   ],
+   "b": [],
+   "m_pair": [],
+   "m_cluster": [],
+   "flagged_core": [],
+   "flagged_full": [],
+   "flagged_mutual": [],
+   "confirmers": {
+    "0": 14,
+    "1": 11
+   }
+  }
+ ]
+}

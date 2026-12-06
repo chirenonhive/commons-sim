@@ -5,7 +5,7 @@ rule. [SPEC.md](SPEC.md) stays as the design record: why each rule exists, what 
 rejected, and the measurements (§15 lists where each rule comes from).
 
 **Conformance.** An implementation conforms if it reproduces every test vector exactly:
-`vectors/payout/` (17 scenarios: likes in, payouts out), `vectors/clustering/` (10 graphs: graph
+`vectors/payout/` (23 scenarios: likes in, payouts out), `vectors/clustering/` (10 graphs: graph
 in, partition out) and `vectors/age_table.json` (720 constants). The reference implementation is
 `src/commons_sim/reference.py`, written from this text in integer arithmetic. Where the text and
 the reference disagree, that's a bug in one of them; report it rather than pick one.
@@ -47,7 +47,7 @@ juries, which are the only way R goes down (§6.11); tips and subscriptions.
 | `stake_cap` | 4 | 4·FP | §6.3 |
 | `delta` (δ) | 0.6 | 6·10¹⁷ | §6.2 |
 | `decay_window` | 30 days | 2,592,000 s | §6.2 |
-| `age_half_life` | 30 days | 720 hours | §6.2 |
+| `age_half_life` | 30 days | 720 hours; fixed, not a governance parameter (the published age table is defined for it) | §6.2 |
 | `full_likes` (K_f) | 20 | integer | §6.4 |
 | `per_author_cap` | 0.25 | 2.5·10¹⁷ | §6.4 |
 | `ballot_max_authors` (K) | 50 | integer | §6.6 |
@@ -108,7 +108,7 @@ Steps run in this order. Notation: v is a voter account, a an author account, A 
 Walk the epoch's likes in chain order. A like (v, p, t) is **dropped** if v liked p before (in any
 epoch, valid or not); otherwise it's recorded as seen and is **valid** if all hold:
 
-1. v's effective tier is at least 1 (`tier_mult` > 0);
+1. `tier_mult` of v's effective tier is above 0 (under v0.4: tier at least 1);
 2. person(v) ≠ person(author(p)) (no self-likes, including on one's own pen-names);
 3. v is the primary account of its person (one voting budget per person; pen-names can like, but
    their likes weigh nothing);
@@ -181,7 +181,8 @@ K = 50 keep their b, every other author gets b(v, a) = 0.
 The **ring window** is the set of valid likes (from any epoch, including this one) with time in
 [e1 − 30 days, e1). c(x→y) is the number of likes in it by account x on posts of account y.
 
-For each pair (v, a) with b(v, a) > 0:
+For each pair (v, a) with a valid like by v on a this epoch (the multipliers only matter where
+b(v, a) > 0, but they are defined, and published in the vectors, for every such pair):
 
 ```
 recip(v, a)  = min(c(v→a), c(a→v)) · FP div c(v→a)
@@ -262,9 +263,10 @@ tier, because the split is a transfer of the author's earned payout, not new wei
 
 After the split. **G** is the undirected graph with an edge {x, y} for
 
-- every valid like between x and y (either direction) with time in [e0 − 30 days, e0): the
+- every valid like between x and y (either direction) with time in [e0 − `ring_window`, e0): the
   previous 30 days, not this epoch; and
-- every follow (x, y) in effect at e0 whose follower x has effective tier ≥ 1 this epoch.
+- every follow (x, y) in effect at e0 whose follower x has `tier_mult` above 0 for its effective
+  tier this epoch (under v0.4: Tier ≥ 1).
   Follow and unfollow operations of epoch e take effect at the end of epoch e, so G for epoch e
   holds the follows in effect at its start. A follow from a Tier 0 account adds no edge.
 
@@ -325,6 +327,11 @@ The full design is [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md). What x/reward
 - **Messages.** A voter's client sends a ballot message only when the voter edits the ballot,
   never once per like. Messages for epoch e are accepted until its last block; the last valid
   message counts. A ballot has at most K = 50 entries.
+- **Validity** (decided Dec 2026, Phase 1). A ballot message is invalid as a whole if any entry has
+  q outside [0, FP] or the ballot has more than K entries; an invalid message is skipped and the
+  voter's previous valid message (or the default, if none) counts. Entries for authors the voter
+  didn't validly like, and later duplicates, are ignored as in §6.5; they don't invalidate the
+  message. x/rewards only ever receives valid ballots.
 - **Defaults.** The tally takes d(v, a) (§6.4), computed from public data and committed on chain at
   epoch close, and uses it for every voter without a valid message (b = d, §6.5).
 - **Tally output.** The ring multipliers m_pair(v, a) and m_cluster(v, a) and author eligibility
@@ -338,6 +345,14 @@ The full design is [PRIVATE_ALLOCATION.md](PRIVATE_ALLOCATION.md). What x/reward
 - **Stall.** If epoch E has no valid proof: hold E's pool and retry at E+1; at E+2 rotate the
   committee (both chambers) and re-cast E privately with the same defaults; at E+4 spread E's pool
   evenly over the next 4 epochs. Never fall back to public ballots.
+- **Reputation while E is held** (decided Dec 2026, Phase 1). §6.11 needs E's tally (confirmers
+  come from W(v, a) > 0), and E+1's budgets need R after E. So when E closes without a valid proof,
+  every account's R is updated with zero confirmers for E (drift only), and E+1 proceeds normally.
+  When E's proof is accepted later (at E+1 or after the re-cast), the confirmer gain of E is added
+  at the end of the epoch in which the proof is accepted, after that epoch's own update:
+  R := min(`rep_max`, R + `rep_gain` · (distant confirmers of the account in E)). If E reaches the
+  E+4 limit without a proof, its confirmations are lost. Payouts of a held epoch use E's own
+  results (W_a, W_p) whenever its proof arrives; nothing about E is recomputed.
 
 The payout vectors give ballots in decrypted form (entries and `keep_rest`), which is what the
 tally proves against.
@@ -386,10 +401,13 @@ a post whose co-authors are beneficiaries; nothing else about it is special.
 Amounts, weights and multipliers are decimal strings, because JSON numbers lose precision above
 2⁵³. `received`, `carry_out` and `rep` are the conformance outputs; the rest are intermediate
 values for debugging. The scenarios each isolate one rule (budgets, normalization, pair decay,
-post age, persons and pen-names, Tier 0 and carry, ballots, the K cut, the per-author cap with
-δ = 0.9, reciprocity, a flagged ring, split membership, a ring hidden from the main pass,
-reputation, follows in G, beneficiaries, the permanent first-like rule, remainder carry), and one
-six-epoch scenario mixes them.
+post age, post age at times that aren't whole hours, persons and pen-names, Tier 0 and carry,
+ballots, the K cut, the per-author cap with δ = 0.9, reciprocity, a flagged ring, split membership,
+a ring hidden from the main pass, the reciprocal pass's coverage over liked posts, reputation,
+follows in G, the hub-degree limit, the reputation cap, beneficiaries, the permanent first-like
+rule, remainder carry), and one six-epoch scenario mixes them. The last four rules in that list
+got their vectors in Phase 1, after a mutation probe of the Go implementation showed no earlier
+vector constrained them.
 
 ```bash
 uv run python -m commons_sim.payout_vectors      # rewrite vectors/payout/ from the reference
@@ -402,12 +420,12 @@ uv run pytest -q tests/test_reference.py tests/test_clustering.py
 The published Phase 0 results come from `engine.py`, which computes the same rule in floating
 point. `tests/test_reference.py` runs the engine (rule v0.4) through every payout vector it can
 run and requires every payout to match the reference within a relative 10⁻⁹, every final R within
-10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 16 of 19 vectors. Differences:
+10⁻¹⁵, and the same flagged/unflagged outcome per epoch: 19 of 23 vectors. Differences:
 
 | Engine (Phase 0 results) | This spec | Effect |
 | --- | --- | --- |
 | Floating point | Integer fixed point, truncation | Rounding only (within 10⁻⁹ on the vectors) |
-| Post age in exact days | Age floored to whole hours (§6.2) | A like's weight changes by less than 0.1% |
+| Post age in exact days | Age floored to whole hours (§6.2) | A like's weight changes by less than 0.1%; `post_age_seconds` vector; the engine diverges, as expected |
 | Forgets (voter, post) pairs after ~37 days, so a later re-like counts (REDTEAM_1 L2) | First like only, forever | `first_like_forever` vector; the engine diverges, as expected |
 | Unpaid pool (rounding, or no eligible weight) is dropped | Carried to the next epoch | `remainder_carry` vector; the engine diverges, as expected |
 | Ballots and multipliers applied per like, then summed | Applied per (voter, author) pair | Rounding only |

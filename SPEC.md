@@ -654,3 +654,24 @@ Phase 1.
    weight. The tally publishes per-author confirmer counts; for an author with very few likers the
    count can reveal whether one voter kept them in their ballot. That leak is accepted and
    documented (SPEC_v0.4 §8, §14).
+
+## 17. Phase 1 decisions (Dec 6, 2026)
+
+From the Phase 1 port of the rule to Go (CommonsChain repository, `SPEC_GAPS.md` there), decided by
+Yan. The Go implementation reproduces every vector bit for bit; no disagreement with the reference
+was found.
+
+1. **Reputation while an epoch's tally is held** (SPEC_GAPS G2; rule change in stalled epochs
+   only). A held epoch E gets a drift-only reputation update so E+1 can proceed; E's confirmer gain
+   is added when its proof is accepted, or lost if E reaches the E+4 limit. Text: SPEC_v0.4 §8.
+2. **Ballot validity** (G3). A message with any q outside [0, 1] or more than K entries is invalid
+   as a whole and skipped; the previous valid message counts. Text: SPEC_v0.4 §8.
+3. **Four new payout vectors** (V1): `post_age_seconds` (ages floored to whole hours; the float
+   engine diverges, as expected), `ring_mutual_liked` (the reciprocal pass's coverage over liked
+   posts), `reputation_hub_degree` (the 1,000-neighbour limit at both ends) and `reputation_cap`
+   (R capped at 1.5). A mutation probe of the Go code showed no earlier vector constrained these
+   four rules. The reference is unchanged; the 19 earlier vectors are byte-identical.
+4. **Wording** (G16–G19, no behaviour change): `age_half_life` is fixed with the age table; the
+   reputation graph's window is `ring_window`; "Tier ≥ 1" in §6.1 and §6.11 is stated as
+   `tier_mult` above 0, which is what the reference tests; m_pair and m_cluster are defined for
+   every pair with a valid like.

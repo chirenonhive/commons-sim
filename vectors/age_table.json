@@ -1,5 +1,5 @@
 {
-"description": "AGE_TABLE[f] = floor(2^(-f/720) * 10^18), f = 0..719 (SPEC_v0.4 \u00a75.2)",
+"description": "AGE_TABLE[f] = floor(2^(-f/720) * 10^18), f = 0..719 (SPEC_v0.4 \u00a76.2)",
 "values": [
 "1000000000000000000",
 "999037758833783388",

@@ -543,9 +543,111 @@ def random_mixed(seed: int = 2026):
     return s.done()
 
 
+def post_age_seconds():
+    s = S("post_age_seconds", "Likes at times that are not whole hours (SPEC_v0.4 §6.2 floors the post age to whole "
+          "hours). Voter 0 likes one post each of authors 1-6, at ages 3,599 s (h = 0), 3,600 s (h = 1), "
+          "7,199 s (h = 1), 719 h 59 min 59 s (h = 719), 720 h (h = 720: AGE_TABLE[0] >> 1) and "
+          "1,440 h 59 min (h = 1,440: AGE_TABLE[0] >> 2).",
+          engine_divergent="the Phase 0 engine uses exact fractional post ages; the spec floors them to whole hours")
+    v = s.acc(1)[0]
+    authors = s.acc(6)
+    ep = s.epoch()
+    ages = [3_599, 3_600, 7_199, 720 * H - 1, 720 * H, 1_440 * H + 59 * 60]
+    for i, (a, age) in enumerate(zip(authors, ages)):
+        t = D + 17 * i + 5  # not on an hour boundary
+        q = s.post(ep, a, t - age)
+        ep["likes"].append({"voter": v, "post": q, "t": t})  # exact time: bypass S.like's rounding
+    return s.done()
+
+
+def ring_mutual_liked():
+    s = S("ring_mutual_liked", "Accounts 0-3 like only each other's one 'ring' post (12 reciprocal likes) and "
+          "none of their 5 other recent posts each; outsiders 4 and 5 like 4 of those other posts. The main "
+          "pass sees an insular community (12 of 16 likes internal) but coverage over all 24 recent posts "
+          "is 12/72, so it isn't flagged. The reciprocal pass counts coverage only over posts with an "
+          "internal like (SPEC_v0.4 §6.8, liked variant): 12/12, flagged at I = 0.75, m = 0.8333. "
+          "Outsiders 4-6 also like authors 7 and 8.")
+    ring = s.acc(4)
+    out = s.acc(3)
+    others = s.acc(2)
+    ep = s.epoch()
+    ring_post = {a: s.post(ep, a, H) for a in ring}
+    other_posts = {a: [s.post(ep, a, (2 + k) * H) for k in range(5)] for a in ring}
+    t = D
+    for v in ring:
+        for a in ring:
+            if a != v:
+                s.like(ep, v, ring_post[a], t)
+                t += H
+    for v, a, k in ((out[0], ring[0], 0), (out[0], ring[1], 1), (out[1], ring[2], 0), (out[1], ring[3], 2)):
+        s.like(ep, v, other_posts[a][k], t)
+        t += H
+    for v in out:
+        for a in others:
+            s.like(ep, v, s.post(ep, a, H), t)
+            t += H
+    return s.done()
+
+
+def reputation_hub_degree():
+    s = S("reputation_hub_degree", "hub_degree = 1,000 at both ends (SPEC_v0.4 §6.11), built with follows in "
+          "epoch 0 (they count in G from epoch 1). Author 0 has 1,001 followers, author 1 has 1,000. Voter 2 "
+          "(5 neighbours) likes both in epoch 1: it confirms 1 but not 0 (above the hub limit). Voter 3 "
+          "follows 1,001 accounts and voter 4 follows 1,000; each likes a fresh author (5 and 6): 4 "
+          "confirms 6, 3 doesn't confirm 5. Confirmers in epoch 1: author 1 and author 6, one each.")
+    h, h2, v, v_hub, v_edge, x, y = s.acc(7)
+    friends = s.acc(5)
+    followers = s.acc(1001)
+    ep = s.epoch()
+    t = H
+    for f in followers:
+        s.follow(ep, f, h, t)
+    for f in followers[:1000]:
+        s.follow(ep, f, h2, t)
+    for f in friends:
+        s.follow(ep, v, f, t)
+    for f in followers:
+        s.follow(ep, v_hub, f, t)
+    for f in followers[:1000]:
+        s.follow(ep, v_edge, f, t)
+    ep = s.epoch()
+    t = _e0(1) + D
+    posts = {a: s.post(ep, a, _e0(1)) for a in (h, h2, x, y)}
+    for voter, a in ((v, h), (v, h2), (v_hub, x), (v_edge, y)):
+        s.like(ep, voter, posts[a], t)
+        t += H
+    return s.done()
+
+
+def reputation_cap():
+    s = S("reputation_cap", "rep_max = 1.5 binds (SPEC_v0.4 §6.11). Authors 0 and 1 start at R = 1.5 and drift "
+          "in epoch 0. Voters 2-15 follow the same 5 accounts in epoch 0 (degree 5, nowhere near the "
+          "authors). In epoch 1 all 14 like author 0 and 11 of them like author 1: author 0's R would "
+          "exceed 1.5 and is capped, author 1's stays just below it.")
+    a0 = s.acc(1, rep=_fp("1.5"))[0]
+    a1 = s.acc(1, rep=_fp("1.5"))[0]
+    voters = s.acc(14)
+    friends = s.acc(5)
+    ep = s.epoch()
+    t = H
+    for v in voters:
+        for f in friends:
+            s.follow(ep, v, f, t)
+    ep = s.epoch()
+    t = _e0(1) + D
+    p0, p1 = s.post(ep, a0, _e0(1)), s.post(ep, a1, _e0(1))
+    for i, v in enumerate(voters):
+        s.like(ep, v, p0, t)
+        if i < 11:
+            s.like(ep, v, p1, t + 1)
+        t += H
+    return s.done()
+
+
 SCENARIOS = [basic_budget, normalization, pair_decay, post_age, persons_and_pen_names, tier0_author_and_carry,
              ballots, k_cut, per_author_cap, reciprocity, ring_flagged, ring_split_membership, ring_hidden_mutual,
-             reputation, reputation_follows, beneficiaries, first_like_forever, remainder_carry, random_mixed]
+             reputation, reputation_follows, beneficiaries, first_like_forever, remainder_carry, random_mixed,
+             post_age_seconds, ring_mutual_liked, reputation_hub_degree, reputation_cap]
 
 
 def build_all() -> list[dict]:
@@ -559,7 +661,7 @@ def build_all() -> list[dict]:
 
 def write_vectors() -> None:
     VECTOR_DIR.mkdir(parents=True, exist_ok=True)
-    age = {"description": "AGE_TABLE[f] = floor(2^(-f/720) * 10^18), f = 0..719 (SPEC_v0.4 §5.2)",
+    age = {"description": "AGE_TABLE[f] = floor(2^(-f/720) * 10^18), f = 0..719 (SPEC_v0.4 §6.2)",
            "values": [str(x) for x in AGE_TABLE]}
     Path("vectors/age_table.json").write_text(json.dumps(age, indent=0) + "\n", newline="\n")
     for sc in build_all():
